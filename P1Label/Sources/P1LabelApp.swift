@@ -25,6 +25,7 @@
 
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 import os
 
 /// Print/transport errors only — never log label content.
@@ -422,18 +423,59 @@ final class PrintModel: ObservableObject {
             el = LabelElement(kind: .qr, text: L.newQRContent, size: 80)
         case .barcode:
             el = LabelElement(kind: .barcode, text: "12345678", size: 48)
+        case .image:
+            return   // needs a file: see chooseImage()
         }
+        insertCentered(el)
+    }
+
+    /// 添加后元素出现在画布中心（§2.1）。
+    private func insertCentered(_ el: LabelElement) {
         let printable = LabelRenderer.paperWidthDots(doc)
-        let (_, hDots) = LabelRenderer.contentSize(doc)
-        // 添加后元素出现在画布中心（§2.1）。
-        let centered = LabelElement(kind: el.kind, x: el.x, y: el.y, text: el.text,
-                                    fontSize: el.fontSize, bold: el.bold, size: el.size,
-                                    errorCorrection: el.errorCorrection)
-        var placed = centered
-        placed.x = max(0, (printable - centered.dotsWidth(printableWidth: printable)) / 2)
-        placed.y = max(0, (hDots - centered.dotsHeight(printableWidth: printable)) / 2)
+        // The paper can be narrower than what the head prints.
+        let (wDots, hDots) = LabelRenderer.contentSize(doc)
+        var placed = el
+        placed.x = max(0, (wDots - el.dotsWidth(printableWidth: printable)) / 2)
+        placed.y = max(0, (hDots - el.dotsHeight(printableWidth: printable)) / 2)
         mutate { d in d.elements.append(placed) }
         setSelection([placed.id], primary: placed.id)
+    }
+
+    // MARK: Images
+
+    /// Largest image width (dots) whose whole picture still fits the paper.
+    func maxImageWidth(aspect: Double) -> Int {
+        let (wDots, hDots) = LabelRenderer.contentSize(doc)
+        return max(CanvasResize.minImageWidth(aspect: aspect, paperHeight: hDots),
+                   min(wDots, Int(Double(hDots) / max(aspect, 0.001))))
+    }
+
+    /// 「圖片」按鈕：從 Mac 選一張圖片加到標籤
+    func chooseImage() {
+        let panel = NSOpenPanel()
+        panel.message = L.chooseImageMessage
+        panel.prompt = L.add
+        panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff, .gif, .bmp, .webP]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if !addImage(from: url) {
+            let alert = NSAlert()
+            alert.messageText = L.imageUnreadable
+            alert.informativeText = L.imageUnreadableHint
+            alert.runModal()
+        }
+    }
+
+    /// Returns false when the file cannot be decoded as an image.
+    func addImage(from url: URL) -> Bool {
+        guard let file = try? Data(contentsOf: url),
+              let (png, aspect) = LabelRenderer.importImage(file) else { return false }
+        var el = LabelElement(kind: .image, text: url.deletingPathExtension().lastPathComponent)
+        el.imageData = png
+        el.imageAspect = aspect
+        // 預設佔可放大範圍的六成，留空間給其他元素
+        el.size = max(1, maxImageWidth(aspect: aspect) * 6 / 10)
+        insertCentered(el)
+        return true
     }
 
     func deleteSelection() {

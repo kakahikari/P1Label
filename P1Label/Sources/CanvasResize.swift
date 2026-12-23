@@ -65,6 +65,12 @@ enum CanvasResize {
     static let minCodeSize: Int = 24
     static let maxCodeSize: Int = 160
     static let minWrapWidth: Int = 32
+    /// Images are bounded by the paper, not by the QR/barcode range. Tall
+    /// pictures may get narrower than 8 dots, or they would not fit its height.
+    static func minImageWidth(aspect: Double, paperHeight: Int) -> Int {
+        max(1, min(8, Int(Double(paperHeight) / 2 / max(aspect, 0.001))))
+    }
+    static let maxImageWidth: Int = LabelDocument.paperWidthDots
 
     /// - Parameters:
     ///   - base: element state when the gesture began.
@@ -102,7 +108,7 @@ enum CanvasResize {
             return textPreview(base: base, xLeads: xLeads, targetLead: targetLead,
                                rawRatio: max(rx, ry), fitW: fitW, fitH: fitH,
                                printableWidth: printableWidth)
-        case .qr, .barcode:
+        case .qr, .barcode, .image:
             return codePreview(base: base, xLeads: xLeads, targetLead: targetLead,
                                rawRatio: max(rx, ry), fitW: fitW, fitH: fitH)
         }
@@ -205,17 +211,21 @@ enum CanvasResize {
                        limited: limited)
     }
 
-    // MARK: - QR / barcode
+    // MARK: - QR / barcode / image
 
     private static func codePreview(base: LabelElement, xLeads: Bool, targetLead: CGFloat,
                                     rawRatio: CGFloat, fitW: CGFloat,
                                     fitH: CGFloat) -> Preview {
         let p0 = CGFloat(max(base.size, 1))
-        let minSide = CGFloat(minCodeSize)
-        let maxSide = CGFloat(maxCodeSize)
+        let isImage = base.kind == .image
+        let minSize = isImage ? minImageWidth(aspect: base.imageAspect, paperHeight: Int(fitH)) : minCodeSize
+        let maxSize = isImage ? maxImageWidth : maxCodeSize
+        let minSide = CGFloat(minSize)
+        let maxSide = CGFloat(maxSize)
 
         let box = { (side: CGFloat) -> (w: Int, h: Int) in
             let sz = Int(side.rounded())
+            if isImage { return (sz, base.imageHeight(width: sz)) }
             let w = base.kind == .qr
                 ? sz
                 : LabelRenderer.barcodeWidth(text: base.text, height: sz)
@@ -242,7 +252,7 @@ enum CanvasResize {
         }
         if side <= minSide + 1e-6 || side >= maxSide - 1e-6 { limited = true }
 
-        let finalSide = min(max(Int(side.rounded()), minCodeSize), maxCodeSize)
+        let finalSide = min(max(Int(side.rounded()), minSize), maxSize)
         let finalBox = box(CGFloat(finalSide))
         let achieved = xLeads ? finalBox.w : finalBox.h
         if abs(CGFloat(achieved) - targetLead) > 1.0 { limited = true }

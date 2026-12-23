@@ -22,6 +22,7 @@
 
 import CoreGraphics
 import Foundation
+import ImageIO
 
 private var passed = 0
 private var failed = 0
@@ -209,6 +210,110 @@ private func testL10n() {
     checkEqual(L10n.resolve(.zhHant), .zhHant, "explicit setting ignores the system")
 }
 
+// MARK: - Image element tests
+
+/// PNG whose pixels come from `gray(x, y)`; alpha 0 where it returns nil.
+private func makePNG(_ w: Int, _ h: Int, _ gray: (Int, Int) -> UInt8?) -> Data {
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    for y in 0..<h {
+        for x in 0..<w {
+            guard let g = gray(x, y) else { continue }
+            let o = (y * w + x) * 4
+            px[o] = g; px[o + 1] = g; px[o + 2] = g; px[o + 3] = 255
+        }
+    }
+    let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                        space: CGColorSpaceCreateDeviceRGB(),
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    let out = NSMutableData()
+    let dest = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+    CGImageDestinationFinalize(dest)
+    return out as Data
+}
+
+private func imageElement(_ file: Data, size: Int) -> LabelElement? {
+    guard let (png, aspect) = LabelRenderer.importImage(file) else { return nil }
+    var el = LabelElement(kind: .image, x: 10, y: 20, size: size)
+    el.imageData = png
+    el.imageAspect = aspect
+    return el
+}
+
+private func testImageElement() {
+    check(LabelRenderer.importImage(Data("not an image".utf8)) == nil, "garbage file rejected")
+
+    // Left half black, right half transparent (must flatten to white), 2:1.
+    let half = makePNG(200, 100) { x, _ in x < 100 ? 0 : nil }
+    guard var el = imageElement(half, size: 80) else { return check(false, "PNG imports") }
+    checkEqual(el.dotsWidth(), 80, "image width")
+    checkEqual(el.dotsHeight(), 40, "image height keeps aspect")
+
+    var doc = LabelDocument()
+    doc.elements = [el]
+    let (px, w, _) = LabelRenderer.renderGray(doc)
+    let ink = px.indices.filter { px[$0] < doc.darkThreshold }
+    checkEqual(ink.count, 40 * 40, "exactly the black half prints")
+    check(ink.allSatisfy { (10..<50).contains($0 % w) && (20..<60).contains($0 / w) },
+          "ink lands at the element position, right way round")
+    check(px.allSatisfy { $0 == 0 || $0 == 255 }, "image raster is pure black/white")
+
+    // Vertical orientation: only the top half is black.
+    if let top = imageElement(makePNG(100, 100) { _, y in y < 50 ? 0 : 255 }, size: 40) {
+        doc.elements = [top]
+        let rows = Set(LabelRenderer.renderGray(doc).pixels.enumerated()
+            .filter { $0.element < 128 }.map { $0.offset / w })
+        checkEqual(rows, Set(20..<40), "top of the picture prints at the top")
+    } else { check(false, "top-half PNG imports") }
+
+    // Mid gray: halftone keeps ~50% ink, threshold is all-or-nothing.
+    if var gray = imageElement(makePNG(64, 64) { _, _ in 127 }, size: 64) {
+        func inkRatio(_ e: LabelElement) -> Double {
+            var d = LabelDocument(); d.elements = [e]
+            return Double(LabelRenderer.renderGray(d).pixels.filter { $0 < 128 }.count) / (64 * 64)
+        }
+        let mid = inkRatio(gray)
+        check(abs(mid - 0.5) < 0.05, "dithered mid gray ≈ 50% ink (got \(mid))")
+        gray.brightness = 60
+        check(inkRatio(gray) < mid - 0.1, "brighter = less ink")
+        gray.brightness = 0; gray.dither = false
+        checkEqual(inkRatio(gray), 1, "threshold mode is solid")
+    } else { check(false, "gray PNG imports") }
+
+    // White background stays clean however dark the setting.
+    if var white = imageElement(makePNG(50, 50) { _, _ in 255 }, size: 50) {
+        white.brightness = -100
+        doc.elements = [white]
+        check(LabelRenderer.renderGray(doc).pixels.allSatisfy { $0 == 255 }, "white never picks up dots")
+    }
+
+    // Archive round-trip, and archives without the image fields still load.
+    el.dither = false; el.brightness = -20
+    let data = try! JSONEncoder().encode(el)
+    checkEqual(try? JSONDecoder().decode(LabelElement.self, from: data), el, "image element round-trips")
+    let legacy = Data(#"{"kind":"qr","text":"a","size":80}"#.utf8)
+    check((try? JSONDecoder().decode(LabelElement.self, from: legacy))?.imageData == nil, "legacy element loads")
+
+    // Resize: tracks the pointer, keeps aspect, stops at the paper edge.
+    let pw = LabelRenderer.paperWidthDots(doc), ph = LabelRenderer.contentSize(doc).height
+    let grown = CanvasResize.preview(base: el, translation: CGSize(width: 200, height: 0), scale: 2,
+                                     printableWidth: pw, paperHeight: ph)
+    checkEqual(grown?.size, 180, "image resize follows the pointer past the QR limit")
+    if let huge = CanvasResize.preview(base: el, translation: CGSize(width: 4000, height: 4000), scale: 2,
+                                       printableWidth: pw, paperHeight: ph) {
+        check(huge.limited && el.x + huge.size <= pw && el.y + el.imageHeight(width: huge.size) <= ph,
+              "image resize stays inside the paper")
+    } else { check(false, "huge image drag preview non-nil") }
+
+    // A 1:40 picture has to shrink below 8 dots to fit the height.
+    if let tall = imageElement(makePNG(10, 400) { _, _ in 0 }, size: 6) {
+        let small = CanvasResize.preview(base: tall, translation: .zero, scale: 2, printableWidth: pw, paperHeight: ph + 20)
+        checkEqual(small?.size, 6, "tall image keeps its narrow width")
+        checkEqual(CanvasResize.minImageWidth(aspect: 10, paperHeight: 16), 1, "large margins leave little height")
+        checkEqual(CanvasResize.minImageWidth(aspect: 1, paperHeight: 240), 8, "normal pictures keep 8 dots")
+    } else { check(false, "tall PNG imports") }
+}
+
 // MARK: - Text style tests
 
 private func inkDots(_ el: LabelElement) -> [(x: Int, y: Int)] {
@@ -313,6 +418,7 @@ struct P1LabelUnitTests {
         testPaperAndRenderer()
         testCanvasResize()
         testL10n()
+        testImageElement()
         testTextStyle()
 
         print("P1Label unit tests: \(passed) passed, \(failed) failed")

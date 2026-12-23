@@ -397,9 +397,10 @@ struct ContentView: View {
 
     private var toolbarRow: some View {
         HStack(spacing: 8) {
-            addButton(L.text, kind: .text)
-            addButton(L.qrCode, kind: .qr)
-            addButton(L.barcode, kind: .barcode)
+            addButton(L.text) { model.addElement(.text) }
+            addButton(L.qrCode) { model.addElement(.qr) }
+            addButton(L.barcode) { model.addElement(.barcode) }
+            addButton(L.image) { model.chooseImage() }
             IconButton(symbol: "arrow.uturn.left", help: "\(L.undo) ⌘Z",
                        disabled: !model.canUndo) { model.undo() }
             IconButton(symbol: "arrow.uturn.right", help: "\(L.redo) ⇧⌘Z",
@@ -419,10 +420,8 @@ struct ContentView: View {
         .overlay(alignment: .bottom) { Divider().overlay(Design.hairline) }
     }
 
-    private func addButton(_ title: String, kind: LabelElement.Kind) -> some View {
-        Button {
-            model.addElement(kind)
-        } label: {
+    private func addButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: "plus")
                     .font(.system(size: 9, weight: .medium))

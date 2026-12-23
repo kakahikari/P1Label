@@ -52,6 +52,7 @@ enum L {
     static var text: String { s("文字", "文字", "Text") }
     static var qrCode: String { s("二维码", "QR Code", "QR Code") }
     static var barcode: String { s("条码", "條碼", "Barcode") }
+    static var image: String { s("图片", "圖片", "Image") }
     static var newText: String { s("新文字", "新文字", "New text") }
     static var newQRContent: String { s("内容", "內容", "Content") }
     static func addElement(_ kind: String) -> String {
@@ -105,6 +106,10 @@ enum L {
     }
     static var height: String { s("高度", "高度", "Height") }
     static var width: String { s("宽度", "寬度", "Width") }
+    static var imageStyle: String { s("效果", "效果", "Style") }
+    static var imageHalftone: String { s("照片（网点）", "照片（網點）", "Photo (halftone)") }
+    static var imageLineArt: String { s("线条（纯黑白）", "線條（純黑白）", "Line art (solid)") }
+    static var brightness: String { s("亮度", "亮度", "Light") }
     static var auto: String { s("自动", "自動", "Auto") }
     static var position: String { s("位置", "位置", "Position") }
     static var align: String { s("对齐", "對齊", "Align") }
@@ -132,13 +137,28 @@ enum L {
     // MARK: Canvas
 
     static var emptyCanvasHint: String {
-        s("点击上方 ＋ 添加文字 / 二维码 / 条码",
-          "點一下上方的 ＋ 加入文字 / QR Code / 條碼",
-          "Use the ＋ buttons above to add text, a QR Code or a barcode")
+        s("点击上方 ＋ 添加文字 / 二维码 / 条码 / 图片",
+          "點一下上方的 ＋ 加入文字 / QR Code / 條碼 / 圖片",
+          "Use the ＋ buttons above to add text, a QR Code, a barcode or an image")
     }
     static var deleteSelectedElement: String { s("删除选中元素", "刪除選取的元素", "Delete selected element") }
     static var snapOff: String { s("关闭吸附对齐", "關閉吸附對齊", "Turn off snapping") }
     static var snapOn: String { s("开启吸附对齐", "開啟吸附對齊", "Turn on snapping") }
+
+    // MARK: Image import
+
+    static var chooseImageMessage: String {
+        s("选择要放到标签上的图片",
+          "選擇要放到標籤上的圖片",
+          "Choose an image to place on the label")
+    }
+    static var add: String { s("添加", "加入", "Add") }
+    static var imageUnreadable: String { s("无法读取这张图片", "無法讀取這張圖片", "This image can’t be read") }
+    static var imageUnreadableHint: String {
+        s("文件可能已损坏，请换一张图片再试",
+          "檔案可能已損壞，請換一張圖片再試",
+          "The file may be damaged. Try another image.")
+    }
 
     // MARK: Paper
 

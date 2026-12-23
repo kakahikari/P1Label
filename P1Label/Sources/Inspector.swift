@@ -144,6 +144,7 @@ struct InspectorPanel: View {
                 case .text: textFields(id, el)
                 case .qr: qrFields(id, el)
                 case .barcode: barcodeFields(id, el)
+                case .image: imageFields(id, el)
                 }
                 positionRow(id, el)
                 alignRow
@@ -247,6 +248,30 @@ struct InspectorPanel: View {
         }
         // 条码宽度由内容推算，不可手调（§6.5）。
         summaryRow(L.width, value: L.auto)
+    }
+
+    @ViewBuilder
+    private func imageFields(_ id: UUID, _ el: LabelElement) -> some View {
+        let lower = CanvasResize.minImageWidth(
+            aspect: el.imageAspect, paperHeight: LabelRenderer.contentSize(model.doc).height)
+        // A Slider needs a non-empty range even when only one width fits.
+        let range = lower...max(lower + 1, model.maxImageWidth(aspect: el.imageAspect))
+        HStack(spacing: 8) {
+            RowLabel(L.width, width: labelWidth)
+            Slider(value: bindImageWidth(id, el),
+                   in: Double(range.lowerBound)...Double(range.upperBound)).tint(Design.accent)
+            valueBox("\(el.size)", width: 44)
+        }
+        HStack(spacing: 8) {
+            RowLabel(L.imageStyle, width: labelWidth)
+            PickerField(selection: bindDither(id, el),
+                        options: [(L.imageHalftone, true), (L.imageLineArt, false)])
+        }
+        HStack(spacing: 8) {
+            RowLabel(L.brightness, width: labelWidth)
+            Slider(value: bindBrightness(id, el), in: -100...100).tint(Design.accent)
+            valueBox("\(el.brightness)", width: 44)
+        }
     }
 
     @ViewBuilder
@@ -461,6 +486,37 @@ struct InspectorPanel: View {
         )
     }
 
+    /// The slider spans the whole paper, so move the image back when it grows
+    /// past the right or bottom edge.
+    private func bindImageWidth(_ id: UUID, _ el: LabelElement) -> Binding<Double> {
+        Binding(
+            get: { Double(model.element(id)?.size ?? el.size) },
+            set: { newSize in
+                let paper = LabelRenderer.contentSize(model.doc)
+                let size = min(Int(newSize.rounded()), model.maxImageWidth(aspect: el.imageAspect))
+                model.editText(id) {
+                    $0.size = size
+                    $0.x = max(0, min($0.x, paper.width - size))
+                    $0.y = max(0, min($0.y, paper.height - $0.imageHeight(width: size)))
+                }
+            }
+        )
+    }
+
+    private func bindDither(_ id: UUID, _ el: LabelElement) -> Binding<Bool> {
+        Binding(
+            get: { model.element(id)?.dither ?? el.dither },
+            set: { newDither in model.editText(id) { $0.dither = newDither } }
+        )
+    }
+
+    private func bindBrightness(_ id: UUID, _ el: LabelElement) -> Binding<Double> {
+        Binding(
+            get: { Double(model.element(id)?.brightness ?? el.brightness) },
+            set: { newValue in model.editText(id) { $0.brightness = Int(newValue.rounded()) } }
+        )
+    }
+
     private func bindErrorCorrection(_ id: UUID, _ el: LabelElement) -> Binding<String?> {
         Binding(
             get: { model.element(id)?.errorCorrection ?? el.errorCorrection },
@@ -498,6 +554,7 @@ private struct LayerRow: View {
             return t.isEmpty ? L.untitled : String(t.prefix(8))
         case .qr: return el.text.isEmpty ? L.qrCode : String(el.text.prefix(8))
         case .barcode: return el.text.isEmpty ? L.barcode : String(el.text.prefix(8))
+        case .image: return el.text.isEmpty ? L.untitled : String(el.text.prefix(8))
         }
     }
 
@@ -506,6 +563,7 @@ private struct LayerRow: View {
         case .text: return "textformat.alt"
         case .qr: return "qrcode"
         case .barcode: return "barcode"
+        case .image: return "photo"
         }
     }
 

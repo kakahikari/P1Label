@@ -23,17 +23,20 @@
 import AppKit
 import CoreImage
 import CoreText
+import ImageIO
+import UniformTypeIdentifiers
 
 // MARK: - Element model
 
 struct LabelElement: Identifiable, Equatable, Codable {
     enum Kind: String, Codable, CaseIterable {
-        case text, qr, barcode
+        case text, qr, barcode, image
         var label: String {
             switch self {
             case .text: return L.text
             case .qr: return L.qrCode
             case .barcode: return L.barcode
+            case .image: return L.image
             }
         }
     }
@@ -51,19 +54,30 @@ struct LabelElement: Identifiable, Equatable, Codable {
     var tracking: Int = 0
     /// Vertical glyph scale in % (100 = as designed); the width is unaffected.
     var textHeight: Int = 100
-    var size: Int = 96           // QR side / barcode height in dots
+    var size: Int = 96           // QR side / barcode height / image width in dots
     var width: Int = 0           // text wrap width in dots; 0 = to paper edge
     /// 图层显隐（设计规格 v2 §5.6）：隐藏元素不参与打印与命中测试。
     var hidden: Bool = false
     /// 二维码纠错等级 L/M/Q/H（渲染侧参数，不动协议）；nil = 默认 M。
     var errorCorrection: String? = nil
+    /// Image elements only: normalized grayscale PNG (LabelRenderer.importImage).
+    /// Stored inside the document so labels survive the original file moving.
+    var imageData: Data? = nil
+    var imageAspect: Double = 1  // height / width
+    var dither: Bool = true      // true = halftone (photos), false = threshold (line art)
+    var brightness: Int = 0      // -100 (darker) ... 100 (lighter)
 
     static let trackingRange = -20...100
     static let textHeightRange = 50...300
+    static let imageAspectRange = 0.001...1000
+    static let brightnessRange = -100...100
+    /// Longest image side accepted from a file; the largest paper is 800 dots.
+    static let maxImageDots = 1000.0
 
     enum CodingKeys: String, CodingKey {
         case id, kind, x, y, text, fontSize, bold, size, width, hidden, errorCorrection
         case fontFamily, tracking, textHeight
+        case imageData, imageAspect, dither, brightness
     }
 
     init(kind: Kind, x: Int = 4, y: Int = 4, text: String = "", fontSize: CGFloat = 24,
@@ -90,6 +104,20 @@ struct LabelElement: Identifiable, Equatable, Codable {
         width = try c.decodeIfPresent(Int.self, forKey: .width) ?? 0
         hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
         errorCorrection = try c.decodeIfPresent(String.self, forKey: .errorCorrection)
+        imageData = try c.decodeIfPresent(Data.self, forKey: .imageData)
+        imageAspect = Self.imageAspectRange.clamp(try c.decodeIfPresent(Double.self, forKey: .imageAspect) ?? 1)
+        dither = try c.decodeIfPresent(Bool.self, forKey: .dither) ?? true
+        brightness = Self.brightnessRange.clamp(try c.decodeIfPresent(Int.self, forKey: .brightness) ?? 0)
+        // Limit width and height together: each may be in range while their
+        // product is a bitmap of a billion pixels.
+        if kind == .image {
+            size = min(max(size, 1), max(1, Int(Self.maxImageDots / max(imageAspect, 1))))
+        }
+    }
+
+    /// Image height in dots for a given width; aspect ratio is always kept.
+    func imageHeight(width: Int) -> Int {
+        max(1, Int((Double(width) * imageAspect).rounded()))
     }
 
     // printableWidth defaults to the full head width (legacy behavior); callers
@@ -99,6 +127,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
         switch kind {
         case .qr: return size
         case .barcode: return size
+        case .image: return imageHeight(width: size)
         case .text:
             return LabelRenderer.measureText(self, width: wrapWidth(printableWidth: printableWidth)).0
         }
@@ -106,7 +135,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
 
     func dotsWidth(printableWidth: Int = LabelDocument.paperWidthDots) -> Int {
         switch kind {
-        case .qr: return size
+        case .qr, .image: return size
         case .barcode: return LabelRenderer.barcodeWidth(text: text, height: size)
         case .text:
             let w = wrapWidth(printableWidth: printableWidth)
@@ -134,7 +163,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
     func displayWidth(fontSize: CGFloat, size: Int, x xPos: Int, width: Int? = nil,
                       printableWidth: Int = LabelDocument.paperWidthDots) -> Int {
         switch kind {
-        case .qr: return size
+        case .qr, .image: return size
         case .barcode: return LabelRenderer.barcodeWidth(text: text, height: size)
         case .text:
             let w = wrapWidth(at: xPos, width: width, printableWidth: printableWidth)
@@ -147,6 +176,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
                        printableWidth: Int = LabelDocument.paperWidthDots) -> Int {
         switch kind {
         case .qr, .barcode: return size
+        case .image: return imageHeight(width: size)
         case .text:
             return LabelRenderer.measureText(self, fontSize: fontSize,
                                              width: wrapWidth(at: xPos, width: width,
@@ -223,6 +253,11 @@ enum LabelRenderer {
     private static let cacheLock = NSLock()
     private static var textCache: [String: (h: Int, w: Int)] = [:]
     private static var textPreviewCache: [String: CGImage?] = [:]
+    /// A zoomed-in preview can take 100 MB, so this cache is limited by size.
+    /// A single larger preview is still kept: re-rendering it on every canvas
+    /// redraw would cost more than holding that one image.
+    private static var textPreviewBytes = 0
+    static let maxTextPreviewBytes = 128 << 20
     private static var barWCache: [String: Int] = [:]
     private static var qrImageCache: [String: CGImage?] = [:]
     private static var barcodeImageCache: [String: CGImage?] = [:]
@@ -233,7 +268,7 @@ enum LabelRenderer {
                 || textPreviewCache.count > 128 else { return }
         textCache.removeAll(); barWCache.removeAll()
         qrImageCache.removeAll(); barcodeImageCache.removeAll()
-        textPreviewCache.removeAll()
+        textPreviewCache.removeAll(); textPreviewBytes = 0
     }
 
     static let rightInsetDots = 12  // raster 372..383 is off-paper (head margin), calibrated
@@ -279,6 +314,14 @@ enum LabelRenderer {
             case .barcode:
                 if let bar = barcodeImage(text: el.text, height: el.size) {
                     ctx.draw(bar, in: rect)
+                }
+            case .image:
+                // Already 1-bit at print resolution: copy dots 1:1, no resampling.
+                if let img = imageBitmap(el, width: ew) {
+                    ctx.saveGState()
+                    ctx.interpolationQuality = .none
+                    ctx.draw(img, in: rect)
+                    ctx.restoreGState()
                 }
             }
         }
@@ -417,7 +460,15 @@ enum LabelRenderer {
         drawText(el, in: CGRect(x: bleed, y: bleed, width: wDots, height: hDots), ctx: ctx)
         guard let img = ctx.makeImage() else { return nil }
 
-        cacheLock.lock(); textPreviewCache[key] = img; trimCaches(); cacheLock.unlock()
+        cacheLock.lock()
+        let bytes = img.bytesPerRow * img.height
+        if textPreviewBytes + bytes > maxTextPreviewBytes {
+            textPreviewCache.removeAll(); textPreviewBytes = 0
+        }
+        textPreviewCache[key] = img
+        textPreviewBytes += bytes
+        trimCaches()
+        cacheLock.unlock()
         return img
     }
 
@@ -465,6 +516,98 @@ enum LabelRenderer {
             out += [0x0C]
         }
         return out
+    }
+
+    // MARK: Images
+
+    /// Longest side kept on import. The head prints at most 384 dots, so this
+    /// loses nothing visible and keeps the document (UserDefaults) small.
+    private static let maxImportPixels = 512
+
+    /// Decode an image file into the normalized form elements store: EXIF
+    /// orientation applied, transparency flattened onto white, grayscale PNG.
+    static func importImage(_ file: Data) -> (png: Data, aspect: Double)? {
+        guard let src = CGImageSourceCreateWithData(file as CFData, nil),
+              let img = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxImportPixels,
+              ] as CFDictionary),
+              let ctx = grayContext(width: img.width, height: img.height) else { return nil }
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height))
+        guard let gray = ctx.makeImage() else { return nil }
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(dest, gray, nil)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return (out as Data, Double(img.height) / Double(img.width))
+    }
+
+    /// White-filled 8-bit grayscale bitmap context.
+    private static func grayContext(width: Int, height: Int) -> CGContext? {
+        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                  bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                  bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        ctx.setFillColor(gray: 1, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx
+    }
+
+    /// Keyed by the full data (not its hash): Data only hashes a prefix.
+    private struct ImageKey: Hashable {
+        let data: Data
+        let width: Int, height: Int
+        let dither: Bool
+        let brightness: Int
+    }
+    private static var imageCache: [ImageKey: CGImage] = [:]
+
+    /// Pure black-on-clear bitmap, one pixel per print dot. The canvas and the
+    /// print raster both draw this, so the preview shows the exact dots.
+    static func imageBitmap(_ el: LabelElement, width: Int) -> CGImage? {
+        guard let data = el.imageData, width > 0 else { return nil }
+        let height = el.imageHeight(width: width)
+        let key = ImageKey(data: data, width: width, height: height,
+                           dither: el.dither, brightness: el.brightness)
+        cacheLock.lock()
+        if let hit = imageCache[key] { cacheLock.unlock(); return hit }
+        cacheLock.unlock()
+
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil),
+              let ctx = grayContext(width: width, height: height) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let base = ctx.data else { return nil }
+        let px = base.assumingMemoryBound(to: UInt8.self)
+
+        // Gamma rather than an offset: pure black and white stay pure, so a
+        // white background never picks up stray dots.
+        let gamma = pow(2, -Double(el.brightness) / 50)
+        var g = (0..<(width * height)).map { Float(pow(Double(px[$0]) / 255, gamma) * 255) }
+        for y in 0..<height {
+            for x in 0..<width {
+                let i = y * width + x
+                let out: Float = g[i] < 128 ? 0 : 255
+                if el.dither {   // Floyd–Steinberg error diffusion
+                    let err = g[i] - out
+                    if x + 1 < width { g[i + 1] += err * 7 / 16 }
+                    if y + 1 < height {
+                        if x > 0 { g[i + width - 1] += err * 3 / 16 }
+                        g[i + width] += err * 5 / 16
+                        if x + 1 < width { g[i + width + 1] += err / 16 }
+                    }
+                }
+                px[i] = UInt8(out)
+            }
+        }
+        guard let mono = ctx.makeImage(), let result = blackOnClear(mono) else { return nil }
+        cacheLock.lock()
+        if imageCache.count > 64 { imageCache.removeAll() }
+        imageCache[key] = result
+        cacheLock.unlock()
+        return result
     }
 
     // MARK: CoreImage generators

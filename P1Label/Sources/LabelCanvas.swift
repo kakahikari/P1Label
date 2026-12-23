@@ -983,6 +983,12 @@ private struct ElementsCanvas: View, Equatable {
             if let cg = LabelRenderer.barcodeImage(text: el.text, height: size, pixelScale: 4) {
                 ctx.draw(Image(cg, scale: 1, orientation: .up, label: Text(L.barcode)), in: rect)
             }
+        case .image:
+            // 與列印相同的黑白點陣，不做平滑，畫面看到的點就是印出來的點
+            if let cg = LabelRenderer.imageBitmap(el, width: size) {
+                ctx.draw(Image(cg, scale: 1, orientation: .up, label: Text(L.image))
+                    .interpolation(.none), in: rect)
+            }
         }
     }
 }
