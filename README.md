@@ -6,6 +6,8 @@ macOS 標籤列印應用程式，搭配德佟（Detong/DothanTech）P1 熱感標
 P1Label is a macOS label editor & printer for the Detong P1 thermal label
 printer, over USB (libusb) and Bluetooth LE (CoreBluetooth).
 
+> 本專案 fork 自 [cydysm/P1Label](https://github.com/cydysm/P1Label)
+
 ## 功能
 
 - **重構版主視窗**：左側設定面板（裝置狀態卡 / 新增元素 / 元素屬性 /
@@ -95,7 +97,8 @@ tools/                 硬體校準/探測指令稿與拖曳測量環境（歷�
 
 ## 授權
 
-本專案程式碼以 [GPL-3.0-or-later](LICENSE) 釋出。
+原始程式碼來自 [cydysm/P1Label](https://github.com/cydysm/P1Label)，著作權屬原作者及各貢獻者所有；
+本專案的修改版同樣以 [GPL-3.0-or-later](LICENSE) 釋出。
 第三方元件聲明見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 （libusb — LGPL-2.1 動態連結；lpapi-ble-uni — ISC，僅作協定來源致謝）。
 
