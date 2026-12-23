@@ -24,7 +24,6 @@ import AppKit
 import CoreImage
 import CoreText
 import ImageIO
-import UniformTypeIdentifiers
 
 // MARK: - Element model
 
@@ -60,12 +59,21 @@ struct LabelElement: Identifiable, Equatable, Codable {
     var hidden: Bool = false
     /// 二维码纠错等级 L/M/Q/H（渲染侧参数，不动协议）；nil = 默认 M。
     var errorCorrection: String? = nil
-    /// Image elements only: normalized grayscale PNG (LabelRenderer.importImage).
+    /// Image elements only: the grayscale PNG that prints (ImageEditing.render).
     /// Stored inside the document so labels survive the original file moving.
     var imageData: Data? = nil
     var imageAspect: Double = 1  // height / width
     var dither: Bool = true      // true = halftone (photos), false = threshold (line art)
     var brightness: Int = 0      // -100 (darker) ... 100 (lighter)
+
+    /// What `imageData` was made from, so the picture can be edited again: the
+    /// uncropped color source, nil in labels saved before the image editor.
+    var imageSource: Data? = nil
+    var imageCrop = ImageEditing.fullCrop   // fraction of the source, top-left origin
+    var imageCutout: Bool = false           // background removed
+    /// Unrounded width (dots) of the uncropped picture, so repeated crops do not
+    /// add up rounding errors. Only trusted while it still explains `size`.
+    var imageFullWidth: Double? = nil
 
     static let trackingRange = -20...100
     static let textHeightRange = 50...300
@@ -78,6 +86,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
         case id, kind, x, y, text, fontSize, bold, size, width, hidden, errorCorrection
         case fontFamily, tracking, textHeight
         case imageData, imageAspect, dither, brightness
+        case imageSource, imageCrop, imageCutout, imageFullWidth
     }
 
     init(kind: Kind, x: Int = 4, y: Int = 4, text: String = "", fontSize: CGFloat = 24,
@@ -108,6 +117,12 @@ struct LabelElement: Identifiable, Equatable, Codable {
         imageAspect = Self.imageAspectRange.clamp(try c.decodeIfPresent(Double.self, forKey: .imageAspect) ?? 1)
         dither = try c.decodeIfPresent(Bool.self, forKey: .dither) ?? true
         brightness = Self.brightnessRange.clamp(try c.decodeIfPresent(Int.self, forKey: .brightness) ?? 0)
+        imageSource = try c.decodeIfPresent(Data.self, forKey: .imageSource)
+        imageCrop = ImageEditing.validCrop(
+            try c.decodeIfPresent(CGRect.self, forKey: .imageCrop) ?? ImageEditing.fullCrop)
+        imageCutout = try c.decodeIfPresent(Bool.self, forKey: .imageCutout) ?? false
+        imageFullWidth = (try c.decodeIfPresent(Double.self, forKey: .imageFullWidth))
+            .map { min(max($0, 1), Self.maxImageDots / Double(ImageEditing.minCrop) * 2) }
         // Limit width and height together: each may be in range while their
         // product is a bitmap of a billion pixels.
         if kind == .image {
@@ -520,32 +535,8 @@ enum LabelRenderer {
 
     // MARK: Images
 
-    /// Longest side kept on import. The head prints at most 384 dots, so this
-    /// loses nothing visible and keeps the document (UserDefaults) small.
-    private static let maxImportPixels = 512
-
-    /// Decode an image file into the normalized form elements store: EXIF
-    /// orientation applied, transparency flattened onto white, grayscale PNG.
-    static func importImage(_ file: Data) -> (png: Data, aspect: Double)? {
-        guard let src = CGImageSourceCreateWithData(file as CFData, nil),
-              let img = CGImageSourceCreateThumbnailAtIndex(src, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: maxImportPixels,
-              ] as CFDictionary),
-              let ctx = grayContext(width: img.width, height: img.height) else { return nil }
-        ctx.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height))
-        guard let gray = ctx.makeImage() else { return nil }
-        let out = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil)
-        else { return nil }
-        CGImageDestinationAddImage(dest, gray, nil)
-        guard CGImageDestinationFinalize(dest) else { return nil }
-        return (out as Data, Double(img.height) / Double(img.width))
-    }
-
     /// White-filled 8-bit grayscale bitmap context.
-    private static func grayContext(width: Int, height: Int) -> CGContext? {
+    static func grayContext(width: Int, height: Int) -> CGContext? {
         guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                   bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
                                   bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }

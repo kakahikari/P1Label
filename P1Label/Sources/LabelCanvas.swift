@@ -68,6 +68,8 @@ struct LabelCanvas: View {
     @State private var offset: CGPoint = CGPoint(x: 60, y: 40)
     @State private var viewportSize: CGSize = .zero
     @FocusState private var inlineFocus: Bool
+    /// Double-clicked image, see beginGesture.
+    @State private var editOnRelease: UUID?
     /// Double-click detection for inline editing.
     @State private var lastClick: (time: Date, point: CGPoint)?
     /// 首次布局时适应窗口一次（§2.2），之后缩放/平移归用户。
@@ -394,6 +396,10 @@ struct LabelCanvas: View {
                 }
                 drag = nil
                 pressStart = nil
+                if let id = editOnRelease {
+                    editOnRelease = nil
+                    model.editImage(id)
+                }
             }
     }
 
@@ -430,6 +436,18 @@ struct LabelCanvas: View {
             model.commitPendingTextEdit()
             setSelection([el.id], primary: el.id)
             model.beginInlineEdit()
+            drag = Drag(mode: .none, start: point, bases: [:], primary: nil)
+            return
+        }
+        // Double-click on an image → image editor. Opened on release: a sheet
+        // appearing mid-press could swallow the mouse-up and leave a stale drag.
+        if let last = lastClick,
+           now.timeIntervalSince(last.time) < 0.4,
+           hypot(point.x - last.point.x, point.y - last.point.y) < 6,
+           let el = hitTest(paperPoint, s: s), el.kind == .image, !el.hidden {
+            lastClick = nil
+            setSelection([el.id], primary: el.id)
+            editOnRelease = el.id
             drag = Drag(mode: .none, start: point, bases: [:], primary: nil)
             return
         }

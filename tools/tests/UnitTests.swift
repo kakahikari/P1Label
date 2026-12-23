@@ -233,15 +233,17 @@ private func makePNG(_ w: Int, _ h: Int, _ gray: (Int, Int) -> UInt8?) -> Data {
 }
 
 private func imageElement(_ file: Data, size: Int) -> LabelElement? {
-    guard let (png, aspect) = LabelRenderer.importImage(file) else { return nil }
+    guard let source = ImageEditing.makeSource(file), let img = ImageEditing.decode(source),
+          let (png, aspect) = ImageEditing.render(img, crop: ImageEditing.fullCrop) else { return nil }
     var el = LabelElement(kind: .image, x: 10, y: 20, size: size)
+    el.imageSource = source
     el.imageData = png
     el.imageAspect = aspect
     return el
 }
 
 private func testImageElement() {
-    check(LabelRenderer.importImage(Data("not an image".utf8)) == nil, "garbage file rejected")
+    check(ImageEditing.makeSource(Data("not an image".utf8)) == nil, "garbage file rejected")
 
     // Left half black, right half transparent (must flatten to white), 2:1.
     let half = makePNG(200, 100) { x, _ in x < 100 ? 0 : nil }
@@ -312,6 +314,176 @@ private func testImageElement() {
         checkEqual(CanvasResize.minImageWidth(aspect: 10, paperHeight: 16), 1, "large margins leave little height")
         checkEqual(CanvasResize.minImageWidth(aspect: 1, paperHeight: 240), 8, "normal pictures keep 8 dots")
     } else { check(false, "tall PNG imports") }
+}
+
+private func testImageEditing() {
+    // Dragging the crop frame: sides stop at the picture and never cross.
+    let full = ImageEditing.fullCrop
+    func drag(_ r: CGRect, _ hx: CGFloat, _ hy: CGFloat, _ dx: CGFloat, _ dy: CGFloat) -> CGRect {
+        ImageEditing.dragCrop(r, handle: CGPoint(x: hx, y: hy), delta: CGSize(width: dx, height: dy))
+    }
+    let half = drag(full, 0, 0, 0.5, 0.25)
+    checkEqual(half, CGRect(x: 0.5, y: 0.25, width: 0.5, height: 0.75), "corner drag")
+    checkEqual(drag(full, 1, 0.5, -0.5, 0.3), CGRect(x: 0, y: 0, width: 0.5, height: 1), "edge drag moves one side")
+    checkEqual(drag(half, 0.5, 0.5, 9, -9), CGRect(x: 0.5, y: 0, width: 0.5, height: 0.75), "moving stops at the edges")
+    check(abs(drag(full, 1, 1, -9, -9).width - ImageEditing.minCrop) < 1e-9, "crop keeps a minimum size")
+    checkEqual(drag(half, 0, 0, -9, -9), full, "corner cannot leave the picture")
+    let sliver = CGRect(x: 0.25, y: 0, width: 1.0 / 32, height: 1)   // one pixel of 32
+    checkEqual(drag(sliver, 1, 0.5, 0, 0), sliver, "pressing a handle changes nothing")
+    checkEqual(drag(sliver, 0, 0.5, 0, 0), sliver, "pressing the left handle changes nothing")
+
+    let small = CGRect(x: 100, y: 100, width: 17, height: 17), large = CGRect(x: 0, y: 0, width: 300, height: 200)
+    checkEqual(ImageEditing.cropHandle(at: CGPoint(x: 108, y: 108), in: small), CGPoint(x: 0.5, y: 0.5), "small frame can be moved")
+    checkEqual(ImageEditing.cropHandle(at: CGPoint(x: 100, y: 100), in: small), CGPoint(x: 0, y: 0), "small frame can be resized")
+    checkEqual(ImageEditing.cropHandle(at: CGPoint(x: 295, y: 108), in: large), CGPoint(x: 1, y: 0.5), "edge handle")
+    checkEqual(ImageEditing.cropHandle(at: CGPoint(x: 150, y: 100), in: large), CGPoint(x: 0.5, y: 0.5), "middle moves")
+    check(ImageEditing.cropHandle(at: CGPoint(x: 400, y: 100), in: large) == nil, "outside grabs nothing")
+
+    checkEqual(ImageEditing.validCrop(CGRect(x: -5, y: 3, width: 1, height: 1)), full, "crop outside the picture is dropped")
+    checkEqual(ImageEditing.validCrop(CGRect(x: 0.5, y: 0.5, width: 9, height: 9)),
+               CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5), "crop is cut to the picture")
+
+    // Top-left quarter black: cropping to it prints solid, the opposite one blank.
+    let file = makePNG(200, 100) { x, y in x < 100 && y < 50 ? 0 : 255 }
+    guard let source = ImageEditing.makeSource(file), let img = ImageEditing.decode(source) else {
+        return check(false, "source decodes")
+    }
+    var doc = LabelDocument()
+    var draft = LabelElement(kind: .image)
+    draft.imageSource = source
+    func inked(_ el: LabelElement?) -> Int {
+        guard let el else { return -1 }
+        var d = LabelDocument(); d.elements = [el]
+        return LabelRenderer.renderGray(d).pixels.filter { $0 < 128 }.count
+    }
+    guard var placed = ImageEditing.finish(draft, picture: img, original: nil, in: doc) else {
+        return check(false, "new image finishes")
+    }
+    checkEqual(placed.imageAspect, 0.5, "aspect from the source")
+    placed.x = 20; placed.y = 40; placed.size = 160   // whole picture: 160×80 dots
+    doc.elements = [placed]
+
+    var edit = placed
+    edit.imageCrop = CGRect(x: 0, y: 0, width: 0.5, height: 0.5)
+    let black = ImageEditing.finish(edit, picture: img, original: placed, in: doc)
+    checkEqual(black.map { [$0.x, $0.y, $0.size, $0.dotsHeight()] }, [20, 40, 80, 40], "crop keeps the printed scale")
+    checkEqual(inked(black), 80 * 40, "cropped part prints")
+
+    edit.imageCrop = CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5)
+    let white = ImageEditing.finish(edit, picture: img, original: placed, in: doc)
+    checkEqual(white.map { [$0.x, $0.y, $0.size] }, [100, 80, 80], "what stays visible stays put")
+    checkEqual(inked(white), 0, "cropped-away part does not print")
+
+    // Editing again starts from the whole picture, so a crop can be undone.
+    if let black {
+        var back = black
+        back.imageCrop = full
+        var restored = ImageEditing.finish(back, picture: img, original: black, in: doc)
+        checkEqual(restored?.imageFullWidth, 160, "full width is remembered")
+        restored?.imageFullWidth = nil
+        checkEqual(restored, placed, "resetting the crop restores the image")
+        let data = try! JSONEncoder().encode(black)
+        checkEqual(try? JSONDecoder().decode(LabelElement.self, from: data), black, "crop and source round-trip")
+    }
+
+    // Files from before the editor.
+    let old = Data(#"{"kind":"image","size":80,"imageAspect":1,"dither":true}"#.utf8)
+    let loaded = try? JSONDecoder().decode(LabelElement.self, from: old)
+    check(loaded?.imageCrop == full && loaded?.imageSource == nil && loaded?.imageCutout == false, "older image loads")
+
+    // Sizes that do not divide evenly survive any number of crops.
+    var odd = placed
+    odd.size = 89; odd.x = 31; odd.y = 7
+    var cropped = odd
+    for crop in [CGRect(x: 0, y: 0, width: 0.05, height: 1), CGRect(x: 0.4, y: 0.3, width: 0.37, height: 0.61), full] {
+        var next = cropped
+        next.imageCrop = crop
+        guard let done = ImageEditing.finish(next, picture: img, original: cropped, in: doc) else {
+            check(false, "repeated crop finishes"); break
+        }
+        cropped = done
+    }
+    checkEqual([cropped.size, cropped.x, cropped.y], [89, 31, 7], "cropping back and forth does not drift")
+
+    // Neither do positions when the frame keeps moving the same way.
+    cropped = odd
+    for x in [0.05, 0.10, 0.15, 0.20, 0.0] {
+        var next = cropped
+        next.imageCrop = CGRect(x: x, y: x, width: x == 0 ? 1 : 0.5, height: x == 0 ? 1 : 0.5)
+        cropped = ImageEditing.finish(next, picture: img, original: cropped, in: doc) ?? cropped
+    }
+    checkEqual([cropped.size, cropped.x, cropped.y], [89, 31, 7], "moving the frame does not drift")
+
+    // Tiny pictures: a crop covers whole pixels, so offsets match what is drawn.
+    if let tiny = ImageEditing.makeSource(makePNG(8, 8) { _, _ in 0 }).flatMap(ImageEditing.decode) {
+        var strip = LabelElement(kind: .image, x: 0, y: 0)
+        strip.imageCrop = CGRect(x: 0, y: 0, width: 0.05, height: 1)
+        if var first = ImageEditing.finish(strip, picture: tiny, original: nil, in: doc) {
+            first.x = 0; first.y = 0; first.size = 10
+            var lower = first
+            lower.imageCrop = CGRect(x: first.imageCrop.minX, y: 0.5, width: first.imageCrop.width, height: 0.5)
+            let done = ImageEditing.finish(lower, picture: tiny, original: first, in: doc)
+            checkEqual(done.map { [$0.size, $0.dotsHeight(), $0.y] }, [10, 40, 40], "half of a tiny strip moves by half")
+            // Saved before crops were aligned to pixels: other edits keep the size.
+            var older = first
+            older.imageCrop = CGRect(x: 0, y: 0, width: 0.05, height: 1)
+            var lighter = older
+            lighter.brightness = 20
+            checkEqual(ImageEditing.finish(lighter, picture: tiny, original: older, in: doc)?.size, 10,
+                       "editing only the brightness keeps the size")
+        } else { check(false, "tiny strip finishes") }
+    } else { check(false, "tiny image imports") }
+
+    // A crop too small for the resize controls is enlarged, and still undoable.
+    for size in [8, 80] {
+        var whole = placed
+        whole.size = size; whole.x = 0; whole.y = 0
+        var part = whole
+        part.imageCrop = CGRect(x: 0.5, y: 0.5, width: 0.05, height: 0.1)
+        guard let small = ImageEditing.finish(part, picture: img, original: whole, in: doc) else {
+            check(false, "small crop finishes"); continue
+        }
+        checkEqual(small.size, 8, "small crop stays within the resize range (\(size))")
+        var back = small
+        back.imageCrop = full
+        checkEqual(ImageEditing.finish(back, picture: img, original: small, in: doc)?.size, size,
+                   "small crop can be undone (\(size))")
+    }
+
+    // Background removal unavailable: other edits keep the printed picture.
+    var cut = placed
+    cut.imageCutout = true
+    var lighterCut = cut
+    lighterCut.brightness = 30
+    checkEqual(ImageEditing.finish(lighterCut, picture: nil, original: cut, in: doc), lighterCut, "stored cutout is kept")
+    check(ImageEditing.finish(draft, picture: nil, original: nil, in: doc) == nil, "a new image needs a picture")
+
+    // Paper narrower than the head (20 mm = 160 dots): growing the crop must not
+    // push the picture past the paper's edge.
+    var narrow = LabelDocument()
+    narrow.widthMM = 20
+    var right = placed
+    right.imageCrop = CGRect(x: 0, y: 0, width: 0.5, height: 1); right.size = 50; right.imageAspect = 1; right.x = 100
+    var wider = right
+    wider.imageCrop = full
+    if let grown = ImageEditing.finish(wider, picture: img, original: right, in: narrow) {
+        checkEqual(grown.size, 100, "grown crop keeps the scale")
+        check(grown.x + grown.size <= 160, "picture stays on narrow paper (x \(grown.x))")
+    } else { check(false, "grown crop finishes") }
+
+    // Tiny pictures: the last sliver still holds a pixel.
+    if let tiny = ImageEditing.makeSource(makePNG(8, 8) { _, _ in 0 }).flatMap(ImageEditing.decode) {
+        check(ImageEditing.render(tiny, crop: CGRect(x: 0.95, y: 0.95, width: 0.05, height: 0.05)) != nil,
+              "crop at the far edge of a tiny picture renders")
+    } else { check(false, "tiny image imports") }
+
+    // Noise does not compress: stored as JPEG, within 1024 px.
+    var seed: UInt32 = 1
+    let noise = makePNG(1500, 900) { _, _ in seed = seed &* 1_664_525 &+ 1_013_904_223; return UInt8(seed >> 24) }
+    if let big = ImageEditing.makeSource(noise), let i = ImageEditing.decode(big) {
+        check(big.starts(with: [0xFF, 0xD8]), "photo source is JPEG")
+        checkEqual([i.width, i.height], [1024, 614], "source is scaled down")
+    } else { check(false, "large image imports") }
 }
 
 // MARK: - Text style tests
@@ -541,6 +713,7 @@ struct P1LabelUnitTests {
         testCanvasResize()
         testL10n()
         testImageElement()
+        testImageEditing()
         testTextStyle()
         testBoards()
         testBoardFile()

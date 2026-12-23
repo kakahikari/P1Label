@@ -283,6 +283,7 @@ struct ContentView: View {
         }
         .onPreferenceChange(PopoverAnchorKey.self) { anchorFrames = $0 }
         .ignoresSafeArea(edges: .top)
+        .sheet(item: $model.imageDraft) { ImageEditor(model: model, draft: $0) }
         .onAppear {
             model.startGlobalMonitors()
             model.connect()

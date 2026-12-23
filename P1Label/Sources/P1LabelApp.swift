@@ -46,60 +46,76 @@ struct P1LabelApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         .commands {
+            // Disabled while the image editor is open: a sheet does not block menus.
             // Replaces "New Window" too: two windows would share one model.
             CommandGroup(replacing: .newItem) {
-                Button(L.newFile) { model.newFile() }
-                    .keyboardShortcut("n", modifiers: .command)
-                Button(L.openFile) { model.chooseFileToOpen() }
-                    .keyboardShortcut("o", modifiers: .command)
-                Divider()
-                Button(L.saveFile) { model.saveFile() }
-                    .keyboardShortcut("s", modifiers: .command)
-                Button(L.saveFileAs) { model.saveFileAs() }
-                    .keyboardShortcut("s", modifiers: [.command, .shift])
-                Divider()
+                Group {
+                    Button(L.newFile) { model.newFile() }
+                        .keyboardShortcut("n", modifiers: .command)
+                    Button(L.openFile) { model.chooseFileToOpen() }
+                        .keyboardShortcut("o", modifiers: .command)
+                    Divider()
+                    Button(L.saveFile) { model.saveFile() }
+                        .keyboardShortcut("s", modifiers: .command)
+                    Button(L.saveFileAs) { model.saveFileAs() }
+                        .keyboardShortcut("s", modifiers: [.command, .shift])
+                    Divider()
+                }
+                .disabled(model.imageDraft != nil)
             }
             CommandMenu(L.boards) {
-                Button(L.newBoard) { model.addBoard() }
-                    .keyboardShortcut("t", modifiers: .command)
-                Button(L.duplicateBoard) { model.duplicateBoard(model.boardSet.activeID) }
-                Button(L.renameBoard) { model.renameBoard(model.boardSet.activeID) }
-                Button(L.deleteBoard) { model.deleteBoard(model.boardSet.activeID) }
-                    .disabled(model.boardSet.boards.count == 1)
-                Divider()
-                Button(L.previousBoard) { model.selectNeighbourBoard(-1) }
-                    .keyboardShortcut("[", modifiers: [.command, .shift])
-                Button(L.nextBoard) { model.selectNeighbourBoard(1) }
-                    .keyboardShortcut("]", modifiers: [.command, .shift])
+                Group {
+                    Button(L.newBoard) { model.addBoard() }
+                        .keyboardShortcut("t", modifiers: .command)
+                    Button(L.duplicateBoard) { model.duplicateBoard(model.boardSet.activeID) }
+                    Button(L.renameBoard) { model.renameBoard(model.boardSet.activeID) }
+                    Button(L.deleteBoard) { model.deleteBoard(model.boardSet.activeID) }
+                        .disabled(model.boardSet.boards.count == 1)
+                    Divider()
+                    Button(L.previousBoard) { model.selectNeighbourBoard(-1) }
+                        .keyboardShortcut("[", modifiers: [.command, .shift])
+                    Button(L.nextBoard) { model.selectNeighbourBoard(1) }
+                        .keyboardShortcut("]", modifiers: [.command, .shift])
+                }
+                .disabled(model.imageDraft != nil)
             }
             // ⌘Z / ⇧⌘Z / ⌘C / ⌘V / ⌘D / ⌘A route through the field editor when
             // a text field has focus, so copying out of inspector fields keeps
             // working (AppKit menus fire before the responder chain).
             CommandGroup(replacing: .undoRedo) {
-                Button(L.undo) { model.editCommand(.undo) }
-                    .keyboardShortcut("z", modifiers: .command)
-                Button(L.redo) { model.editCommand(.redo) }
-                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                Group {
+                    Button(L.undo) { model.editCommand(.undo) }
+                        .keyboardShortcut("z", modifiers: .command)
+                    Button(L.redo) { model.editCommand(.redo) }
+                        .keyboardShortcut("z", modifiers: [.command, .shift])
+                }
+                .disabled(model.imageDraft != nil)
             }
             CommandGroup(replacing: .pasteboard) {
-                Button(L.copy) { model.editCommand(.copy) }
-                    .keyboardShortcut("c", modifiers: .command)
-                Button(L.paste) { model.editCommand(.paste) }
-                    .keyboardShortcut("v", modifiers: .command)
-                Button(L.duplicate) { model.editCommand(.duplicate) }
-                    .keyboardShortcut("d", modifiers: .command)
-                Button(L.selectAll) { model.editCommand(.selectAll) }
-                    .keyboardShortcut("a", modifiers: .command)
+                Group {
+                    Button(L.copy) { model.editCommand(.copy) }
+                        .keyboardShortcut("c", modifiers: .command)
+                    Button(L.paste) { model.editCommand(.paste) }
+                        .keyboardShortcut("v", modifiers: .command)
+                    Button(L.duplicate) { model.editCommand(.duplicate) }
+                        .keyboardShortcut("d", modifiers: .command)
+                    Button(L.selectAll) { model.editCommand(.selectAll) }
+                        .keyboardShortcut("a", modifiers: .command)
+                }
+                .disabled(model.imageDraft != nil)
             }
             // Into the system View menu: a CommandMenu of our own would show up
             // next to it as a second menu with the same name.
             CommandGroup(before: .toolbar) {
-                Button(L.zoomIn) { model.zoomCommand = .zoomIn }
-                    .keyboardShortcut("=", modifiers: .command)
-                Button(L.zoomOut) { model.zoomCommand = .zoomOut }
-                    .keyboardShortcut("-", modifiers: .command)
-                Button(L.fitWindow) { model.requestFit() }
-                    .keyboardShortcut("0", modifiers: .command)
+                Group {
+                    Button(L.zoomIn) { model.zoomCommand = .zoomIn }
+                        .keyboardShortcut("=", modifiers: .command)
+                    Button(L.zoomOut) { model.zoomCommand = .zoomOut }
+                        .keyboardShortcut("-", modifiers: .command)
+                    Button(L.fitWindow) { model.requestFit() }
+                        .keyboardShortcut("0", modifiers: .command)
+                }
+                .disabled(model.imageDraft != nil)
             }
             CommandMenu(L.language) {
                 LanguagePicker(model: model)
@@ -723,39 +739,52 @@ final class PrintModel: ObservableObject {
 
     // MARK: Images
 
-    /// Largest image width (dots) whose whole picture still fits the paper.
-    func maxImageWidth(aspect: Double) -> Int {
-        let (wDots, hDots) = LabelRenderer.contentSize(doc)
-        return max(CanvasResize.minImageWidth(aspect: aspect, paperHeight: hDots),
-                   min(wDots, Int(Double(hDots) / max(aspect, 0.001))))
-    }
+    /// Open image editor; nil = closed.
+    @Published var imageDraft: ImageDraft?
 
-    /// 「圖片」按鈕：從 Mac 選一張圖片加到標籤
+    /// 「圖片」按鈕：從 Mac 選一張圖片，開啟編輯視窗，確認後才加到標籤
     func chooseImage() {
         let panel = NSOpenPanel()
         panel.message = L.chooseImageMessage
-        panel.prompt = L.add
+        panel.prompt = L.choose
         panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff, .gif, .bmp, .webP]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        if !addImage(from: url) {
-            let alert = NSAlert()
-            alert.messageText = L.imageUnreadable
-            alert.informativeText = L.imageUnreadableHint
-            alert.runModal()
+        guard let data = (try? Data(contentsOf: url)).flatMap(ImageEditing.makeSource),
+              let source = ImageEditing.decode(data) else { return showImageUnreadable() }
+        var el = LabelElement(kind: .image, text: url.deletingPathExtension().lastPathComponent)
+        el.imageSource = data
+        imageDraft = ImageDraft(element: el, original: nil, source: source)
+    }
+
+    /// Reopen the editor for a placed image. Labels saved before the editor
+    /// existed have no source; their printed picture serves as one.
+    func editImage(_ id: UUID) {
+        commitPendingTextEdit()
+        guard var el = element(id), el.kind == .image else { return }
+        let original = el
+        el.imageSource = el.imageSource ?? el.imageData
+        guard let source = el.imageSource.flatMap(ImageEditing.decode) else { return showImageUnreadable() }
+        imageDraft = ImageDraft(element: el, original: original, source: source)
+    }
+
+    /// Confirmed in the editor: one undo step, whether new or edited.
+    func commitImage(_ draft: LabelElement, picture: CGImage?, original: LabelElement?) {
+        imageDraft = nil
+        guard let el = ImageEditing.finish(draft, picture: picture, original: original, in: doc)
+        else { return showImageUnreadable() }
+        guard original != nil else { return insertCentered(el) }
+        mutate { d in
+            guard let i = d.elements.firstIndex(where: { $0.id == el.id }) else { return }
+            d.elements[i] = el
+            Self.clampedIntoPaper(&d)
         }
     }
 
-    /// Returns false when the file cannot be decoded as an image.
-    func addImage(from url: URL) -> Bool {
-        guard let file = try? Data(contentsOf: url),
-              let (png, aspect) = LabelRenderer.importImage(file) else { return false }
-        var el = LabelElement(kind: .image, text: url.deletingPathExtension().lastPathComponent)
-        el.imageData = png
-        el.imageAspect = aspect
-        // 預設佔可放大範圍的六成，留空間給其他元素
-        el.size = max(1, maxImageWidth(aspect: aspect) * 6 / 10)
-        insertCentered(el)
-        return true
+    private func showImageUnreadable() {
+        let alert = NSAlert()
+        alert.messageText = L.imageUnreadable
+        alert.informativeText = L.imageUnreadableHint
+        alert.runModal()
     }
 
     func deleteSelection() {
@@ -1079,7 +1108,7 @@ final class PrintModel: ObservableObject {
     private func handleKeyEvent(_ event: NSEvent) -> NSEvent? {
         // An alert or file panel is the key window while it runs: its Delete,
         // Enter, Esc and arrow keys must not reach the canvas behind it.
-        guard NSApp.modalWindow == nil,
+        guard NSApp.modalWindow == nil, imageDraft == nil,
               let window = event.window, window == NSApp.keyWindow else { return event }
         // Text fields (inspector TextField/TextEditor, inline canvas editor) keep their own keys.
         if window.firstResponder is NSTextView {
@@ -1118,7 +1147,7 @@ final class PrintModel: ObservableObject {
     }
 
     private func handleScrollEvent(_ event: NSEvent) -> NSEvent? {
-        guard let frame = canvasScreenFrame,
+        guard imageDraft == nil, let frame = canvasScreenFrame,
               frame.contains(NSEvent.mouseLocation) else { return event }
         // Screen → viewport top-left coordinates.
         let x = NSEvent.mouseLocation.x - frame.minX

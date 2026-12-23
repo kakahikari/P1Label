@@ -226,6 +226,43 @@ enum L {
           "Choose an image to place on the label")
     }
     static var add: String { s("添加", "加入", "Add") }
+    static var choose: String { s("选择", "選擇", "Choose") }
+    static var editImage: String { s("编辑图片", "編輯圖片", "Edit Image") }
+    static var editImageButton: String { s("裁切与去背景…", "裁切與去背…", "Crop & Background…") }
+    static var cropHint: String {
+        s("拖动边框裁切图片",
+          "拖曳邊框裁切圖片",
+          "Drag the frame to crop")
+    }
+    static var resetCrop: String { s("还原裁切", "還原裁切", "Reset Crop") }
+    static var printPreview: String { s("打印预览", "列印預覽", "Print preview") }
+    static var apply: String { s("应用", "套用", "Apply") }
+    static var removeBackground: String { s("去除背景", "去背", "Remove background") }
+    static var removingBackground: String {
+        s("正在去除背景…",
+          "正在去背…",
+          "Removing the background…")
+    }
+    static var noSubjectFound: String {
+        s("找不到明显的主体，无法去除背景",
+          "找不到明顯的主體，無法去背",
+          "No clear subject was found, so the background was kept.")
+    }
+    static var removeBackgroundFailed: String {
+        s("去除背景失败，请再试一次",
+          "去背失敗，請再試一次",
+          "The background could not be removed. Try again.")
+    }
+    static var cutoutKept: String {
+        s("无法重新去除背景，已保留现有图片。关闭此开关后才能裁切",
+          "無法重新去背，已保留目前的圖片。關閉去背後才能裁切",
+          "The background can’t be removed again, so the current image is kept. Turn this off to crop.")
+    }
+    static var removeBackgroundNeedsMacOS14: String {
+        s("去除背景需要 macOS 14 或更高版本",
+          "去背需要 macOS 14 以上版本",
+          "Removing the background needs macOS 14 or later.")
+    }
     static var imageUnreadable: String { s("无法读取这张图片", "無法讀取這張圖片", "This image can’t be read") }
     static var imageUnreadableHint: String {
         s("文件可能已损坏，请换一张图片再试",

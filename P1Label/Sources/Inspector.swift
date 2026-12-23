@@ -255,7 +255,8 @@ struct InspectorPanel: View {
         let lower = CanvasResize.minImageWidth(
             aspect: el.imageAspect, paperHeight: LabelRenderer.contentSize(model.doc).height)
         // A Slider needs a non-empty range even when only one width fits.
-        let range = lower...max(lower + 1, model.maxImageWidth(aspect: el.imageAspect))
+        let range = lower...max(lower + 1, ImageEditing.maxWidth(aspect: el.imageAspect, in: model.doc))
+        PillButton(L.editImageButton) { model.editImage(id) }
         HStack(spacing: 8) {
             RowLabel(L.width, width: labelWidth)
             Slider(value: bindImageWidth(id, el),
@@ -493,7 +494,7 @@ struct InspectorPanel: View {
             get: { Double(model.element(id)?.size ?? el.size) },
             set: { newSize in
                 let paper = LabelRenderer.contentSize(model.doc)
-                let size = min(Int(newSize.rounded()), model.maxImageWidth(aspect: el.imageAspect))
+                let size = min(Int(newSize.rounded()), ImageEditing.maxWidth(aspect: el.imageAspect, in: model.doc))
                 model.editText(id) {
                     $0.size = size
                     $0.x = max(0, min($0.x, paper.width - size))
