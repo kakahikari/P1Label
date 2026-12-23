@@ -1,195 +1,195 @@
-# LabelPrinter 项目经验
+# LabelPrinter 專案經驗
 
-本文件是给未来 agent 会话的项目记忆。改代码前先读这里。
+本檔案是給未來 agent 工作階段的專案記憶。改程式碼前先讀這裡。
 
-## 架构速查
+## 架構速查
 
-- `P1Label/Sources/LabelCanvas.swift` — 交互画布。文件头注释解释了拖拽机制，**改拖拽相关代码前必读**。
-  v2（2026-11）起新增：多选框选、画布内联文本编辑、滚轮/⌘滚轮/空格平移缩放（§5.7），
-  全部折叠进同一个静态手势面。整体文档写经 `doc` binding（ContentView 侧接
-  `PrintModel.applyCanvasWrite` 入撤销栈）；选择状态走 `selection`/`primaryID` 两个 binding。
-- `P1Label/Sources/CanvasResize.swift` — 右下角缩放手柄的纯几何映射（不依赖 SwiftUI，
-  可单独和 `LabelRenderer.swift` 一起编译成探针/harness 验证）。手柄跟手相关的改动先读
-  文件头注释与坑 4。
-- `P1Label/Sources/DesignSystem.swift` — 设计 token v2（docs/design-spec-v2.md §3.2）与
-  共享控件（StepperField/PickerField/PositionField/PillButton/IconButton/ZoomStepper）。
-  取色一律走 `Design.*`，新代码禁止裸 `Color(red:green:blue:)`。
-  颜色 token 都是亮/暗成对的动态色，主题（`ThemeSetting`）经 `NSApp.appearance` 切换；
-  标签纸与纸上的内容用固定色，不随主题变化。
-- `P1Label/Sources/Inspector.swift` — 右栏属性检查器（无选择=文档概要+份数/浓度，
-  单选=元素属性，多选=对齐/分布/删除，底部=图层列表+打印按钮）。
-- `P1Label/Sources/History.swift` — 快照式撤销/重做栈（v2 §5.3）。文档写入必须收敛到
-  `PrintModel.mutate`（离散修改）或 `editText`（连续击键/滑杆合并为一条撤销）；
-  画布手势经 `applyCanvasWrite`。绕过这些入口的写入不会进撤销栈。
-- `P1Label/Sources/LabelBoards.swift` — 多画版（`BoardSet`）、`.p1label` 文件格式（`BoardFile`）与
-  自动保存（`BoardSession`，存于 `~/Library/Application Support/P1Label/session.json`，不再用
-  UserDefaults；旧 key `P1Label.document` 只读，作为升级来源与备份）。`PrintModel.doc` 是当前画版的
-  计算属性，撤销栈每画版一份；切换当前画版必须经 `changeBoards`（先提交未完成的文字编辑）。
-  给元素/文档加字段时用 `decodeIfPresent` + 默认值，旧文件即可继续打开；只有旧版 app 会误读时才升
-  `BoardFile.currentVersion`；数值字段要在 `sanitized` 里限制范围（坏文件会让 app 每次启动都崩溃）。
-- `P1Label/Sources/LabelShapes.swift` — 内置几何图形（`ShapeKind`）。画布与打印填充同一条路径；空心线条
-  完全画在框内，线宽不会让图形超出选框。宽 = `size`，高 = `size × imageAspect`（与图片共用缩放逻辑）。
-  含图形或旋转的文件写成 version 2，其余仍写 version 1，旧版 app 可继续打开。
-- `P1Label/Sources/ElementRotation.swift` — 旋转。`rotation` 为顺时针角度，绕内容中心；元素的
-  x/y/`dotsWidth`/`dotsHeight` 是旋转后内容的**直立外框**，所以吸附、对齐、框选、纸边限制不用关心角度。
-  旋转前的尺寸用 `contentSize`。90° 倍数逐点对应；图片在 `imageBitmap` 里先转灰度再转黑白点。
-  未旋转的元素必须保持打印字节不变。
-- `P1Label/Sources/BoardBar.swift` — 画布上方的画版标签列，纯界面。
-- `P1Label/Sources/MainWindow.swift` — 主窗口骨架：48pt 顶栏 + 44pt 工具栏 + 画布区 +
-  280(240–340)pt 检查器 + 32pt 状态条；设备/纸张配置在 308pt popover 卡片。
-  系统红绿灯 + `WindowDragStrip`（仅顶栏转发 performDrag，勿开
-  `isMovableByWindowBackground`——会劫持画布拖拽）。
-- `P1Label/Sources/Strings.swift` + `L10n.swift` — 三语界面文案。新增界面文字一律在
-  `Strings.swift` 加一条（简体、繁体、英文缺一不可编译），视图里只写 `L.xxx`。
-  不要把 `L.xxx` 缓存进存储属性，也不要拿显示文字做逻辑判断（状态用 `DeviceStatus`）。
-  切换语言时不要写 `AppleLanguages`：它会改变 CoreText 的中文回退字体，打印字形随之变化。
-- `P1Label/Sources/LPAPI.swift` — 打印协议编码（逆向自 Detong lpapi-ble-uni SDK）。
-- `P1Label/Sources/P1USB.swift` — libusb 传输。`sendPage` 的盲发节奏是对硬件验证过的设计，勿改。
-- `P1Label/Sources/P1BLE.swift` — CoreBluetooth 蓝牙传输（2026-11 真机验证通过），与 P1USB
-  共同遵循文件内声明的 `P1Transport` 协议（同步阻塞接口，PrintModel 从 detached task 驱动）。
-  要点：GATT 拓扑按 DothanTech 参考（service FF00/FF02/FF01，回退 FFE0，UUID 不中再按
-  特征属性兜底）；`sendPage` 保持 USB 验证的 512B/15ms 包络（GATT 写按 MTU 拆分凑满
-  窗口再睡），写确认超时单次重试（页不能截断，否则打印机卡死到断电）；调参常量集中在
-  文件顶部。设备选择：记住上次设备 UUID 自动直连，唯一候选自动连，多台弹菜单手选。
-- `P1Label/Sources/PaperSizes.swift` — 纸张尺寸预设目录：每尺寸一条预设（宽/高/纸型/
-  间隙/`leftPadDots` 标定/`hardwareVerified`）。适配新纸张 = 在此加一条预设 → 真机标定
-  `leftPadDots` → 回填该条并置 `hardwareVerified: true`，UI/渲染/拖拽上限自动跟随。
-  纸型（`isDieCut`）与间隙（`gapLenMM`）的事实源在 `LabelDocument`、随文档持久化
-  （2026-11 审计修复：原先只在 PrintModel，重启丢失会按错误纸型实打）。
-  用户命名保存的纸张是 `SavedPaper`（同文件，存于 UserDefaults `P1Label.savedPapers`，app 级）；
-  文档只复制数值并在 `presetID` 记下 id，数值被改过就不再视为该纸张，删除不影响标签。
-- `tools/*.py` — 打印机硬件工具：`print_test.py` 是 LPAPI 协议的 Python 参考实现
-  （`calib_test.py`/`offset_test.py` import 它的 `Printer` 类）；`calib_test.py` +
-  `offset_test.py` = `leftPadDots` 真机标定（PaperSizes 适配新纸张流程用）；
-  `probe.py` = 协议探测（真 CRC，逆向新命令用）。硬编码路径可接受。
-  （2026-11 删除了 drag_capture/drag_test2/drag_test3——UI 拖拽的早期人工测量脚本，
-  已被 `tools/drag_harness/` 取代，git 历史 e307820 可找回。）
-- `tools/drag_harness/` — 拖拽跟手率客观测量环境（2026-11 由外部 AI 构建，结论已验证）。
-  原理：合成鼠标事件拖拽 + 逐帧截图 + 图像分析求"元素位移/光标位移"比率。
-  实测基准：旧代码（手势宿主每帧移动）ratio 均值 0.530、逐帧两位置振荡；
-  新代码（静态手势面）ratio 恒 1.000、落点零误差。详见该目录 README 与
-  `results/`（analysis_*.txt、drag_log.json）。重跑方法：整个目录拷回
-  `/tmp/p1harness` 后执行 `./run.sh <srcdir> <outdir>`；analyze.py 需带 numpy 的
-  python3（homebrew，非 /usr/bin/python3），PNG 回退模式下结果打印到 stdout。
-  注意：2026-11 起画布新增吸附对齐（`LabelCanvas.snapped`），拖拽轨迹靠近对齐线时
-  元素位移会被吸附修正——重跑 harness 与历史基准对比前先考虑这一影响。
-  另：v2 UI 重构后 `LabelCanvas` 签名变为
+- `P1Label/Sources/LabelCanvas.swift` — 互動畫布。檔頭註解解釋了拖曳機制，**改拖曳相關程式碼前必讀**。
+  v2（2026-11）起新增：多選框選、畫布內嵌文字編輯、滾輪/⌘滾輪/空白鍵平移縮放（§5.7），
+  全部收進同一個靜態手勢面。整體文件寫入經 `doc` binding（ContentView 端接
+  `PrintModel.applyCanvasWrite` 進復原堆疊）；選取狀態走 `selection`/`primaryID` 兩個 binding。
+- `P1Label/Sources/CanvasResize.swift` — 右下角縮放控制點的純幾何映射（不依賴 SwiftUI，
+  可單獨和 `LabelRenderer.swift` 一起編譯成探針/harness 驗證）。控制點跟手相關的改動先讀
+  檔頭註解與坑 4。
+- `P1Label/Sources/DesignSystem.swift` — 設計 token v2（docs/design-spec-v2.md §3.2）與
+  共用控制項（StepperField/PickerField/PositionField/PillButton/IconButton/ZoomStepper）。
+  取色一律走 `Design.*`，新程式碼禁止直接寫 `Color(red:green:blue:)`。
+  顏色 token 都是亮/暗成對的動態色，主題（`ThemeSetting`）經 `NSApp.appearance` 切換；
+  標籤紙與紙上的內容用固定色，不隨主題變化。
+- `P1Label/Sources/Inspector.swift` — 右欄屬性檢查器（無選取=文件概要+份數/濃度，
+  單選=元素屬性，多選=對齊/分布/刪除，底部=圖層清單+列印按鈕）。
+- `P1Label/Sources/History.swift` — 快照式復原/重做堆疊（v2 §5.3）。文件寫入必須收斂到
+  `PrintModel.mutate`（離散修改）或 `editText`（連續按鍵/滑桿合併為一筆復原）；
+  畫布手勢經 `applyCanvasWrite`。繞過這些入口的寫入不會進復原堆疊。
+- `P1Label/Sources/LabelBoards.swift` — 多畫版（`BoardSet`）、`.p1label` 檔案格式（`BoardFile`）與
+  自動儲存（`BoardSession`，存於 `~/Library/Application Support/P1Label/session.json`，不再用
+  UserDefaults；舊 key `P1Label.document` 唯讀，作為升級來源與備份）。`PrintModel.doc` 是目前畫版的
+  計算屬性，每個畫版各有一份復原堆疊；切換目前畫版必須經 `changeBoards`（先提交未完成的文字編輯）。
+  替元素/文件加欄位時用 `decodeIfPresent` + 預設值，舊檔案即可繼續開啟；只有舊版 app 會誤讀時才升
+  `BoardFile.currentVersion`；數值欄位要在 `sanitized` 裡限制範圍（壞檔會讓 app 每次啟動都當掉）。
+- `P1Label/Sources/LabelShapes.swift` — 內建幾何圖形（`ShapeKind`）。畫布與列印填滿同一條路徑；空心線條
+  完全畫在框內，線寬不會讓圖形超出選取框。寬 = `size`，高 = `size × imageAspect`（與圖片共用縮放邏輯）。
+  含圖形或旋轉的檔案寫成 version 2，其餘仍寫 version 1，舊版 app 可繼續開啟。
+- `P1Label/Sources/ElementRotation.swift` — 旋轉。`rotation` 為順時針角度，繞內容中心；元素的
+  x/y/`dotsWidth`/`dotsHeight` 是旋轉後內容的**直立外框**，所以吸附、對齊、框選、紙邊限制不用管角度。
+  旋轉前的尺寸用 `contentSize`。90° 倍數逐點對應；圖片在 `imageBitmap` 裡先轉灰階再轉黑白點。
+  未旋轉的元素必須保持列印位元組不變。
+- `P1Label/Sources/BoardBar.swift` — 畫布上方的畫版標籤列，純介面。
+- `P1Label/Sources/MainWindow.swift` — 主視窗骨架：48pt 頂部列 + 44pt 工具列 + 畫布區 +
+  280(240–340)pt 檢查器 + 32pt 狀態列；裝置/紙張設定在 308pt popover 卡片。
+  系統紅綠燈 + `WindowDragStrip`（僅頂部列轉送 performDrag，勿開
+  `isMovableByWindowBackground`——會劫持畫布拖曳）。
+- `P1Label/Sources/Strings.swift` + `L10n.swift` — 三語介面文案。新增介面文字一律在
+  `Strings.swift` 加一條（簡體、繁體、英文缺一不可編譯），視圖裡只寫 `L.xxx`。
+  不要把 `L.xxx` 快取進儲存屬性，也不要拿顯示文字做邏輯判斷（狀態用 `DeviceStatus`）。
+  切換語言時不要寫 `AppleLanguages`：它會改變 CoreText 的中文備援字型，列印字形隨之變化。
+- `P1Label/Sources/LPAPI.swift` — 列印協定編碼（逆向自 Detong lpapi-ble-uni SDK）。
+- `P1Label/Sources/P1USB.swift` — libusb 傳輸。`sendPage` 的盲送節奏是經硬體驗證的設計，勿改。
+- `P1Label/Sources/P1BLE.swift` — CoreBluetooth 藍牙傳輸（2026-11 實機驗證通過），與 P1USB
+  共同遵循檔案內宣告的 `P1Transport` 協定（同步阻塞介面，PrintModel 從 detached task 驅動）。
+  要點：GATT 拓撲按 DothanTech 參考（service FF00/FF02/FF01，備援 FFE0，UUID 不中再按
+  特徵屬性兜底）；`sendPage` 保持 USB 驗證過的 512B/15ms 包絡（GATT 寫入按 MTU 拆分湊滿
+  視窗再睡），寫入確認逾時單次重試（頁不能截斷，否則標籤機卡死到斷電）；調校常數集中在
+  檔案頂部。裝置選擇：記住上次裝置 UUID 自動直連，唯一候選自動連線，多台彈出選單手選。
+- `P1Label/Sources/PaperSizes.swift` — 紙張尺寸預設目錄：每種尺寸一條預設（寬/高/紙型/
+  間隙/`leftPadDots` 校準值/`hardwareVerified`）。適配新紙張 = 在此加一條預設 → 實機校準
+  `leftPadDots` → 回填該條並設 `hardwareVerified: true`，UI/算繪/拖曳上限自動跟隨。
+  紙型（`isDieCut`）與間隙（`gapLenMM`）的事實來源在 `LabelDocument`、隨文件持久化
+  （2026-11 稽核修復：原先只在 PrintModel，重新啟動後遺失，會按錯誤紙型實際列印）。
+  使用者命名儲存的紙張是 `SavedPaper`（同檔案，存於 UserDefaults `P1Label.savedPapers`，app 級）；
+  文件只複製數值並在 `presetID` 記下 id，數值被改過就不再視為該紙張，刪除不影響標籤。
+- `tools/*.py` — 標籤機硬體工具：`print_test.py` 是 LPAPI 協定的 Python 參考實作
+  （`calib_test.py`/`offset_test.py` import 它的 `Printer` 類別）；`calib_test.py` +
+  `offset_test.py` = `leftPadDots` 實機校準（PaperSizes 適配新紙張流程用）；
+  `probe.py` = 協定探測（真 CRC，逆向新指令用）。寫死路徑可接受。
+  （2026-11 刪除了 drag_capture/drag_test2/drag_test3——UI 拖曳的早期人工測量指令稿，
+  已被 `tools/drag_harness/` 取代，git 歷史 e307820 可找回。）
+- `tools/drag_harness/` — 拖曳跟手率客觀測量環境（2026-11 由外部 AI 建構，結論已驗證）。
+  原理：合成滑鼠事件拖曳 + 逐影格截圖 + 影像分析求「元素位移/游標位移」比率。
+  實測基準：舊程式碼（手勢宿主每影格移動）ratio 平均 0.530、逐影格兩位置振盪；
+  新程式碼（靜態手勢面）ratio 恆 1.000、落點零誤差。詳見該目錄 README 與
+  `results/`（analysis_*.txt、drag_log.json）。重跑方法：整個目錄拷回
+  `/tmp/p1harness` 後執行 `./run.sh <srcdir> <outdir>`；analyze.py 需帶 numpy 的
+  python3（homebrew，非 /usr/bin/python3），PNG 備援模式下結果印到 stdout。
+  注意：2026-11 起畫布新增吸附對齊（`LabelCanvas.snapped`），拖曳軌跡靠近對齊線時
+  元素位移會被吸附修正——重跑 harness 與歷史基準對比前先考慮這一影響。
+  另：v2 UI 重構後 `LabelCanvas` 簽名變為
   `LabelCanvas(model:doc:selection:primaryID:scale:spacePanning:snapEnabled:)`；
-  harness 目录内的冻结源码副本（baseline_src/multi_src/src_instr）不受影响，
-  但要对最新代码重跑需先适配 HarnessMain 的调用与 PrintModel。
+  harness 目錄內的凍結原始碼副本（baseline_src/multi_src/src_instr）不受影響，
+  但要對最新程式碼重跑需先適配 HarnessMain 的呼叫與 PrintModel。
 
-## 已踩过的坑（勿重蹈）
+## 已踩過的坑（勿重蹈）
 
-### 1. SwiftUI 拖拽不跟手：先查输入侧，再查渲染侧
+### 1. SwiftUI 拖曳不跟手：先查輸入端，再查算繪端
 
-排查顺序（按此顺序，不要跳步）：
+排查順序（按此順序，不要跳步）：
 
-1. **手势宿主视图在拖拽中是否每帧移动**（如 `.offset()` 跟随预览）。是 → translation
-   在移动的参考系里测量，形成定点递推：
-   `dx_i = round(cursorΔ/s − dx_{i−1})`，不动点 `dx = cursorΔ/2`。可观测症状（全部实测）：
-   - 跟手率恒为 ~0.5（旧代码插桩均值 0.530），渲染优化治不了
-   - 亚像素步长下元素在"原位/指针处"两个位置间逐帧交替，视觉融合成"残影"
-     ——不是同帧画两份；松手因步数奇偶不同而"弹回"
-   - 插桩实例：手仅移动 1pt，元素相邻两帧相差 60pt
-   - 只把"doc 写入移到松手时"无效：振荡发生在 preview 计算本身，与写入时机无关
-   修复 = 单一静态手势面 + 纸面坐标手动 hitTest（现状实现见 `LabelCanvas.swift` 头注释）。
-   验证方法学：插桩记录 translation 序列求跟手率；给修复版**前置预测合格标准**
-   （20 步拖拽落点 x=152, y=0）再实测比对——预测命中才是因果确认。
-2. **@Published 属性在拖拽帧被反复赋值**——@Published 赋相同值也触发 objectWillChange，
-   整棵视图树每帧重算。赋值前加相等性守卫。
-3. **渲染成本**：静态/动态层分离（`ElementsCanvas` + `.equatable()`），每帧只画被拖元素。
+1. **手勢宿主視圖在拖曳中是否每影格移動**（如 `.offset()` 跟隨預覽）。是 → translation
+   在移動的參考系裡測量，形成定點遞推：
+   `dx_i = round(cursorΔ/s − dx_{i−1})`，不動點 `dx = cursorΔ/2`。可觀測症狀（全部實測）：
+   - 跟手率恆為 ~0.5（舊程式碼插樁平均 0.530），算繪最佳化治不了
+   - 次像素步長下元素在「原位/指標處」兩個位置間逐影格交替，視覺融合成「殘影」
+     ——不是同一影格畫兩份；鬆手因步數奇偶不同而「彈回」
+   - 插樁實例：手僅移動 1pt，元素相鄰兩影格相差 60pt
+   - 只把「doc 寫入移到鬆手時」無效：振盪發生在 preview 計算本身，與寫入時機無關
+   修復 = 單一靜態手勢面 + 紙面座標手動 hitTest（現狀實作見 `LabelCanvas.swift` 檔頭註解）。
+   驗證方法學：插樁記錄 translation 序列求跟手率；給修復版**前置預測合格標準**
+   （20 步拖曳落點 x=152, y=0）再實測比對——預測命中才是因果確認。
+2. **@Published 屬性在拖曳影格被反覆賦值**——@Published 賦相同值也觸發 objectWillChange，
+   整棵視圖樹每影格重算。賦值前加相等性守衛。
+3. **算繪成本**：靜態/動態層分離（`ElementsCanvas` + `.equatable()`），每影格只畫被拖曳的元素。
 
-教训（2026-11 P1 画布实际案例）：前两次修复（2、3）方向对但都没治好不跟手，
-直到换到输入侧（1）才解决。**同一症状第二次修复无效时，必须换子系统排查，
-不要在原假设上加码。**
+教訓（2026-11 P1 畫布實際案例）：前兩次修復（2、3）方向對但都沒治好不跟手，
+直到換到輸入端（1）才解決。**同一症狀第二次修復無效時，必須換子系統排查，
+不要在原假設上加碼。**
 
-### 2. Binding 不要捕获数组下标
+### 2. Binding 不要捕獲陣列索引
 
-`doc.elements[idx]` 闭包捕获 idx，元素删除的同一 SwiftUI 事务里控件回写 → 越界崩溃
-（EXC_BREAKPOINT，崩溃帧在 binding getter/setter 闭包）。按元素 id 查找，查不到安全跳过。
+`doc.elements[idx]` 閉包捕獲 idx，元素刪除的同一 SwiftUI 交易裡控制項回寫 → 越界當機
+（EXC_BREAKPOINT，當機框在 binding getter/setter 閉包）。按元素 id 查找，查不到安全跳過。
 
-### 3. 预览与打印用不同排版引擎
+### 3. 預覽與列印用不同排版引擎
 
-画布预览 = SwiftUI `Text`，打印 = CoreText（`measureText`）。换行点极端情况（CJK 长文）
-可能有差异。若用户报"打出来的和预览不一样"，先查这里。
+畫布預覽 = SwiftUI `Text`，列印 = CoreText（`measureText`）。換行點極端情況（CJK 長文）
+可能有差異。若使用者回報「印出來的和預覽不一樣」，先查這裡。
 
-### 4. 角手柄缩放不跟手：查钳制量 + 渲染尺寸非线性（2026-11 用户三次报修）
+### 4. 角控制點縮放不跟手：查限制量 + 算繪尺寸非線性（2026-11 使用者三次報修）
 
-症状：拖右下角缩放手柄，鼠标与手柄不紧贴。修复过程见 `CanvasResize.swift` 头注释，
-要点按排查顺序：
+症狀：拖曳右下角縮放控制點，滑鼠與控制點不緊貼。修復過程見 `CanvasResize.swift` 檔頭註解，
+要點按排查順序：
 
-1. **钳制上限必须按"已渲染框"（`displayWidth/Height`）到纸边的余量算，不能用换行宽。**
-   自动宽度文字的换行宽 ≈ 纸宽（如 288/298 dots），按它钳制 = 只能放大 3.5%，
-   手柄一拖动就冻在框角——用户看到的主因。真实上限只有：纸右/下边、字号 12–72、
-   尺寸 24–160、换行宽下限 32。
-2. **映射用"按下点 → 当前光标的位移"，不要用光标绝对位置/到锚点距离。**
-   位移映射在按下瞬间 ratio=1（无跳变），领先轴 1:1 跟手；绝对位置会吃掉抓取偏移
-   （按下手柄时框跳一下），距离映射则斜向只沿对角线走（旧版实测：横拖时手柄
-   每 120pt 飘 30pt）。
-3. **文本渲染尺寸对字号不是严格线性**：SF Pro 光学字号，30→72 dots 实测墨迹宽比
-   线性小约 2.3%；QR/条码还有整数 dot 量化。只按 ratio 缩字号，长文本拖到框宽
-   200+ dots 时手柄落后光标可达 10pt 以上。正确做法是"测量空间"求解：量出候选框，
-   按 目标/实测 修正 2–4 次并取误差最小的候选（见 `CanvasResize.preview`）。
-4. **等比缩放的语义边界**：只有一个角手柄且等比缩放时，手柄只能在一个轴（领先轴）
-   与光标重合，另一轴必然按比例跟随；领先轴按 max(Δx/框宽, Δy/框高) 选（相对位移
-   更大的轴）。用绝对位移选会在拖拽方向跨 45° 时跳变。别试图让两轴都精确贴光标——
-   那需要非等比缩放，文字会变形、二维码会坏。
-5. **换行文本要保断行**：字号与换行宽同比缩放；换行宽上限卡纸宽（否则提交时被钳制 →
-   断行变化、框高跳），下限 32（低于下限会重排）。墨迹受限（不换行）的文本允许
-   换行宽超纸宽，但提交时钳到纸宽，并让墨迹 ≤ 纸宽−2，避开"墨迹=换行宽"的临界重排。
-6. **提交带容差**（`abs(fs - base) > 0.01`）：否则"点一下手柄"就写入 ε 字号，污染撤销栈。
+1. **限制上限必須按「已算繪框」（`displayWidth/Height`）到紙邊的餘量算，不能用換行寬。**
+   自動寬度文字的換行寬 ≈ 紙寬（如 288/298 dots），按它限制 = 只能放大 3.5%，
+   控制點一拖動就凍在框角——使用者看到的主因。真實上限只有：紙右/下邊、字級 12–72、
+   尺寸 24–160、換行寬下限 32。
+2. **映射用「按下點 → 目前游標的位移」，不要用游標絕對位置/到錨點距離。**
+   位移映射在按下瞬間 ratio=1（無跳變），領先軸 1:1 跟手；絕對位置會吃掉抓取偏移
+   （按下控制點時框跳一下），距離映射則斜向只沿對角線走（舊版實測：橫拖時控制點
+   每 120pt 飄 30pt）。
+3. **文字算繪尺寸對字級不是嚴格線性**：SF Pro 光學字級，30→72 dots 實測墨跡寬比
+   線性小約 2.3%；QR/條碼還有整數 dot 量化。只按 ratio 縮字級，長文字拖到框寬
+   200+ dots 時控制點落後游標可達 10pt 以上。正確做法是「測量空間」求解：量出候選框，
+   按 目標/實測 修正 2–4 次並取誤差最小的候選（見 `CanvasResize.preview`）。
+4. **等比縮放的語意邊界**：只有一個角控制點且等比縮放時，控制點只能在一個軸（領先軸）
+   與游標重合，另一軸必然按比例跟隨；領先軸按 max(Δx/框寬, Δy/框高) 選（相對位移
+   更大的軸）。用絕對位移選會在拖曳方向跨 45° 時跳變。別試圖讓兩軸都精確貼游標——
+   那需要非等比縮放，文字會變形、QR Code 會壞。
+5. **換行文字要保斷行**：字級與換行寬同比縮放；換行寬上限卡紙寬（否則提交時被限制 →
+   斷行變化、框高跳），下限 32（低於下限會重排）。墨跡受限（不換行）的文字允許
+   換行寬超過紙寬，但提交時限制到紙寬，並讓墨跡 ≤ 紙寬−2，避開「墨跡=換行寬」的臨界重排。
+6. **提交帶容差**（`abs(fs - base) > 0.01`）：否則「點一下控制點」就寫入 ε 字級，污染復原堆疊。
 
-验证方法（不必重跑截图 harness）：`CanvasResize.swift` 不依赖 SwiftUI，和
-`LabelRenderer.swift` 一起用 swiftc 编成探针，给定按下点/位移逐帧算"手柄中心 − 光标"；
-再把 harness 里包一层 NSHostingView + `NSApp.postEvent` 合成拖拽即可实测真实手势链路。
-2026-11 实测（默认 "HELLO P1" 文本，s=2）：修复前放大 3.5% 后手柄完全不动；修复后
-横拖领先轴误差 0.0pt、斜拖 ≤2pt（1 dot 量化），纸边处停住。注意：本机 GUI harness
-运行时若用户同时动鼠标，真实事件会混入合成拖拽（表现为 fractional cursor 坐标），
-以整数坐标的干净 run 为准。
+驗證方法（不必重跑截圖 harness）：`CanvasResize.swift` 不依賴 SwiftUI，和
+`LabelRenderer.swift` 一起用 swiftc 編成探針，給定按下點/位移逐影格算「控制點中心 − 游標」；
+再把 harness 裡包一層 NSHostingView + `NSApp.postEvent` 合成拖曳即可實測真實手勢鏈路。
+2026-11 實測（預設 "HELLO P1" 文字，s=2）：修復前放大 3.5% 後控制點完全不動；修復後
+橫拖領先軸誤差 0.0pt、斜拖 ≤2pt（1 dot 量化），紙邊處停住。注意：本機 GUI harness
+執行時若使用者同時動滑鼠，真實事件會混入合成拖曳（表現為 fractional cursor 座標），
+以整數座標的乾淨 run 為準。
 
-## 修改纪律
+## 修改紀律
 
-- 打印路径（`LPAPI`/`P1USB`/`P1BLE`/`LabelRenderer.pagePayload`）的字节流行为经过真机验证，
-  重构时保持字节等价，改动需真机复验。
-- **硬件验证范围：仅 40×30mm 模切纸（默认文档尺寸）**。其他纸张尺寸（UI 允许
-  20–48mm 宽）从未实测；`leftPadDots=68` 是按该纸张标定的水平校准，勿假设
-  全尺寸通用。用户报"其他纸打偏/打不全"时先查这里。
-- `build.sh` 构建并签名 app；改完 Swift 代码后用它验证编译，再让用户真机确认。
-  swiftc 命令**显式列出全部 .swift 源文件**，新增源文件必须同步加入，否则不会被编译。
-- 本项目以 GPL-3.0-or-later 开源：新增源文件照抄现有文件的 GPL 许可头；
-  第三方组件/致谢记录在 `THIRD-PARTY-NOTICES.md`，勿静态链接 libusb。
+- 列印路徑（`LPAPI`/`P1USB`/`P1BLE`/`LabelRenderer.pagePayload`）的位元組串流行為經過實機驗證，
+  重構時保持位元組等價，改動需實機複驗。
+- **硬體驗證範圍：僅 40×30mm 模切紙（預設文件尺寸）**。其他紙張尺寸（UI 允許
+  20–48mm 寬）從未實測；`leftPadDots=68` 是按該紙張校準的水平偏移，勿假設
+  全尺寸通用。使用者回報「其他紙印偏/印不全」時先查這裡。
+- `build.sh` 建置並簽署 app；改完 Swift 程式碼後用它驗證編譯，再讓使用者實機確認。
+  swiftc 指令**明確列出全部 .swift 原始檔**，新增原始檔必須同步加入，否則不會被編譯。
+- 本專案以 GPL-3.0-or-later 開源：新增原始檔照抄現有檔案的 GPL 授權標頭；
+  第三方元件/致謝記錄在 `THIRD-PARTY-NOTICES.md`，勿靜態連結 libusb。
 
 ---
 
-## Git 工作流规则
+## Git 工作流程規則
 
-本仓库的 Git 工作流规则。所有 agent 必须遵守，除非用户在当次对话中明确覆盖。
+本儲存庫的 Git 工作流程規則。所有 agent 必須遵守，除非使用者在當次對話中明確覆寫。
 
-### 0. 动手前自检
+### 0. 動手前自檢
 
-在执行任何 `git commit` / `git push` 之前，确认：
+在執行任何 `git commit` / `git push` 之前，確認：
 
-- [ ] 当前分支不是 `main`
-- [ ] 分支名符合 `<type>/<short-desc>` 规范
-- [ ] 已从最新 `main` 切出
-- [ ] 提交信息符合 Conventional Commits
-- [ ] 没有未跟踪的敏感文件（.env、密钥、本地配置）
+- [ ] 目前分支不是 `main`
+- [ ] 分支名稱符合 `<type>/<short-desc>` 規範
+- [ ] 已從最新 `main` 切出
+- [ ] 提交訊息符合 Conventional Commits
+- [ ] 沒有未追蹤的敏感檔案（.env、金鑰、本地設定）
 
-任何一项不满足，先修正再继续。
+任何一項不滿足，先修正再繼續。
 
-### 1. 绝对禁止
+### 1. 絕對禁止
 
 - 禁止直接 `git push origin main`
-- 禁止在本地 `main` 上 commit 后 push
-- 禁止为了推小改动临时关闭或绕过 main 分支保护
+- 禁止在本地 `main` 上 commit 後 push
+- 禁止為了推小改動暫時關閉或繞過 main 分支保護
 - 禁止 `git push --force` / `--force-with-lease` 到 `main`
-- 禁止合并后保留源分支（本地和远程都要删）
-- 禁止把不相关改动混进同一个 PR
-- 禁止在未跑通 CI/测试的情况下合并
+- 禁止合併後保留來源分支（本地和遠端都要刪）
+- 禁止把不相關改動混進同一個 PR
+- 禁止在未跑通 CI/測試的情況下合併
 
-遇到"推不上去"，正确反应是**转到新分支走 PR**，不是关保护。
+遇到「推不上去」，正確反應是**轉到新分支走 PR**，不是關保護。
 
-### 2. 开始任何改动
+### 2. 開始任何改動
 
 ```bash
 git switch main
@@ -197,59 +197,59 @@ git pull --ff-only
 git switch -c <type>/<short-desc>
 ```
 
-分支类型：
+分支類型：
 
 | type | 用途 |
 |------|------|
 | `feat` | 新功能 |
 | `fix` | 修 bug |
-| `docs` | 文档 |
-| `refactor` | 重构，不改行为 |
-| `test` | 测试 |
-| `chore` | 构建、依赖、杂项 |
-| `perf` | 性能 |
+| `docs` | 文件 |
+| `refactor` | 重構，不改行為 |
+| `test` | 測試 |
+| `chore` | 建置、相依套件、雜項 |
+| `perf` | 效能 |
 
-命名示例：`fix/auth-timeout`、`docs/readme-typo`、`feat/export-csv`。
+命名範例：`fix/auth-timeout`、`docs/readme-typo`、`feat/export-csv`。
 
-分支名只描述范围，不预测大小。事后发现是小修复，不需要改名。
+分支名稱只描述範圍，不預測大小。事後發現是小修復，不需要改名。
 
-### 3. 提交信息（中英文）
+### 3. 提交訊息（中英文）
 
 格式：
 
 ```
 <type>(<scope>): <english subject>
 
-<中文正文，可选>
+<中文正文，可選>
 ```
 
-规则：
+規則：
 
-- `type` / `scope` 必须英文，符合 Conventional Commits
-- `subject` 用英文祈使句、小写开头、不加句号，不超过 72 字符
-- `body` 用中文，说明**为什么改、影响范围、注意事项**，不要重复 subject
-- `body` 与 `subject` 之间空一行
-- 一个 commit 只做一件事
-- 合并时默认 Squash，**PR 标题同样遵守本规则**，因为 Squash 后它就是 main 上的 commit message
-- 不写“update”“fix bug”这类无信息 subject
+- `type` / `scope` 必須英文，符合 Conventional Commits
+- `subject` 用英文祈使句、小寫開頭、不加句號，不超過 72 字元
+- `body` 用中文，說明**為什麼改、影響範圍、注意事項**，不要重複 subject
+- `body` 與 `subject` 之間空一行
+- 一個 commit 只做一件事
+- 合併時預設 Squash，**PR 標題同樣遵守本規則**，因為 Squash 後它就是 main 上的 commit message
+- 不寫「update」「fix bug」這類無資訊 subject
 
-示例：
+範例：
 
 ```
 fix(auth): handle expired refresh token
 
-刷新令牌过期时原逻辑直接抛 500，改为返回 401 并触发前端重新登录。
-补充了对应单测，覆盖 token 过期和网络超时两种情况。
+重新整理權杖過期時原邏輯直接拋 500，改為回傳 401 並觸發前端重新登入。
+補充了對應單元測試，涵蓋 token 過期和網路逾時兩種情況。
 ```
 
 ```
 feat(export): add CSV export for orders
 
-订单列表新增导出按钮，后端提供 /orders/export 接口。
-大订单走流式响应，避免内存峰值。
+訂單清單新增匯出按鈕，後端提供 /orders/export 介面。
+大訂單走串流回應，避免記憶體尖峰。
 ```
 
-小改动可以只写 subject：
+小改動可以只寫 subject：
 
 ```
 docs: fix broken link in README
@@ -263,33 +263,33 @@ fix bug
 修改
 ```
 
-### 4. 推送与合并
+### 4. 推送與合併
 
 ```bash
 git push -u origin <branch>
 ```
 
-然后在 GitHub/GitLab 开 PR：
+然後在 GitHub/GitLab 開 PR：
 
-1. 标题清晰，关联 issue（如有）
-2. 等 CI 通过
+1. 標題清晰，關聯 issue（如有）
+2. 等 CI 通過
 3. **Squash merge**
-4. 合并后删除远程分支（平台设置自动删）
+4. 合併後刪除遠端分支（平台設定自動刪）
 5. 本地清理：
 
 ```bash
 git switch main
 git pull --ff-only
-git branch -D <branch>   # squash 后 -d 会报 not fully merged，确认 PR 已合并后用 -D
+git branch -D <branch>   # squash 後 -d 會報 not fully merged，確認 PR 已合併後用 -D
 ```
 
-### 5. 已经在本地 main 上改了怎么办
+### 5. 已經在本地 main 上改了怎麼辦
 
 **未 commit：**
 
 ```bash
 git switch -c <type>/<short-desc>
-# 改动会跟着带到新分支
+# 改動會跟著帶到新分支
 ```
 
 **已 commit：**
@@ -300,7 +300,7 @@ git reset --hard origin/main
 git push -u origin <type>/<short-desc>
 ```
 
-**已经本地 merge 了一堆：**
+**已經本地 merge 了一堆：**
 
 ```bash
 git branch <type>/<short-desc>
@@ -308,65 +308,65 @@ git reset --hard origin/main
 git push -u origin <type>/<short-desc>
 ```
 
-然后开 PR。混了不相关改动就拆分支；个人项目可接受一个批次 PR，但标题写清楚。
+然後開 PR。混了不相關改動就拆分支；個人專案可接受一個批次 PR，但標題寫清楚。
 
-执行 `reset --hard` 前必须确认没有未提交改动，先 `git status`。
+執行 `reset --hard` 前必須確認沒有未提交改動，先 `git status`。
 
 ### 6. 分支清理
 
-已合并分支立即删。定期执行：
+已合併分支立即刪。定期執行：
 
 ```bash
 git fetch --prune
 git branch --merged main
 git branch -d <branch>          # 普通 merge 用 -d
-git branch -D <branch>          # squash merge 后用 -D
+git branch -D <branch>          # squash merge 後用 -D
 git push origin --delete <branch>
 ```
 
-判断可删：
+判斷可刪：
 
-- 已合并进 main
-- PR 已关闭且不继续
-- 超过 30 天无活动
-- 实验分支，结论已转 issue/PR
+- 已合併進 main
+- PR 已關閉且不繼續
+- 超過 30 天無活動
+- 實驗分支，結論已轉 issue/PR
 
-长期保留只允许：`main`、`release/*`、`gh-pages` 等明确用途分支。
+長期保留只允許：`main`、`release/*`、`gh-pages` 等明確用途分支。
 
 ### 7. 分支太多
 
-- 同主题小修合并到一个分支/PR，不要一个 typo 一个分支
-- 文档/格式类改动攒成 `docs/cleanup` 批次
-- 不做的分支：先在 issue 里留结论，再删
-- 远程只保留"有打开 PR"的分支
+- 同主題小修合併到一個分支/PR，不要一個 typo 一個分支
+- 文件/格式類改動攢成 `docs/cleanup` 批次
+- 不做的分支：先在 issue 裡留結論，再刪
+- 遠端只保留「有開啟中 PR」的分支
 - 每月清理一次
 
-不要为了整理历史去 rebase 一堆旧分支，个人项目收益低。
+不要為了整理歷史去 rebase 一堆舊分支，個人專案效益低。
 
-### 8. 合并策略
+### 8. 合併策略
 
-- 默认 **Squash merge**
-- main 历史保持线性，一个 PR 一个 commit
-- 大功能要保留提交粒度时，可在 PR 中说明改用 Rebase merge，但需用户确认
-- 不使用 Merge commit，除非用户明确要求
+- 預設 **Squash merge**
+- main 歷史保持線性，一個 PR 一個 commit
+- 大功能要保留提交粒度時，可在 PR 中說明改用 Rebase merge，但需使用者確認
+- 不使用 Merge commit，除非使用者明確要求
 
-### 9. 紧急例外
+### 9. 緊急例外
 
-唯一允许绕过 PR 的情况：线上事故且无法等待 CI。
+唯一允許繞過 PR 的情況：線上事故且無法等待 CI。
 
 流程：
 
-1. 先告知用户，说明为什么不能走 PR
+1. 先告知使用者，說明為什麼不能走 PR
 2. 建 `hotfix/<desc>` 分支
-3. 最小改动 + 最快验证
-4. 推分支，开 PR，标记 urgent
-5. 合并后补 issue 记录
-6. 不允许直接推 main，不允许关保护
+3. 最小改動 + 最快驗證
+4. 推分支，開 PR，標記 urgent
+5. 合併後補 issue 記錄
+6. 不允許直接推 main，不允許關保護
 
-### 10. 给 agent 的行为约束
+### 10. 給 agent 的行為約束
 
-- 不要自作主张改分支策略
-- 不要为了"省事"直接操作 main
-- 执行破坏性命令（`reset --hard`、`branch -D`、`push --delete`）前先 `git status` 并说明影响
-- 不确定时先问用户，不要猜
-- 每次完成任务后报告：分支名、commit、PR 链接、是否已清理
+- 不要自作主張改分支策略
+- 不要為了「省事」直接操作 main
+- 執行破壞性指令（`reset --hard`、`branch -D`、`push --delete`）前先 `git status` 並說明影響
+- 不確定時先問使用者，不要猜
+- 每次完成任務後回報：分支名稱、commit、PR 連結、是否已清理

@@ -1,105 +1,105 @@
 # P1Label
 
-macOS 标签打印应用，配套德佟（Detong/DothanTech）P1 热敏标签打印机，支持
-**USB** 与**蓝牙 LE** 双通道无线打印。
+macOS 標籤列印應用程式，搭配德佟（Detong/DothanTech）P1 熱感標籤機，支援
+**USB** 與**藍牙 LE** 雙通道列印。
 
 P1Label is a macOS label editor & printer for the Detong P1 thermal label
 printer, over USB (libusb) and Bluetooth LE (CoreBluetooth).
 
 ## 功能
 
-- **重构版主窗口**：左侧设置面板（设备状态卡 / 添加元素 / 元素属性 /
-  纸张 / 打印五张卡片），右侧画布区带信息条与缩放状态栏
-- **自由画布**：文本 / 二维码 / 条码 / 图片元素（图片自动转为黑白点阵），拖拽、角点缩放、对齐标线吸附；
-  选中元素可编辑内容与属性，右上角 **×** 直接删除；元素拖拽自动钳制在
-  纸张范围内
-- **高清预览**：二维码 / 条形码以 4× 分辨率渲染、背景透明，元素叠放时
-  互不遮挡
-- **双通道打印**：USB（libusb）与蓝牙 LE（CoreBluetooth）一键切换，
-  蓝牙侧自动扫描 / 记住上次设备
-- **打印设置**：份数、浓度（1–16）、模切/连续纸、间隙长度、水平偏移、
-  上下边距
-- **打印管线**：CoreText/CoreGraphics 排版 → 384 点阵 1-bit 光栅 →
-  RLE 行编码 → LPAPI 协议（对硬件实测校准的字节流）
-- **多画版与文件**：一个文件可放多个画版，每个画版是一张标签、各有自己的纸张设置；
-  ⌘S / ⌘O 保存与打开 `.p1label` 文件，未保存的内容也会自动保留到下次启动；打印的是当前画版
-- **三语界面**：English / 简体中文 / 正體中文，顶栏地球图标或菜单栏「语言」
-  即时切换，默认跟随系统（系统自带菜单项始终跟随 macOS 语言）
-- **浅色外观**：app 固定浅色渲染，深色系统下选区、菜单等系统部件
-  同样保持浅色
+- **重構版主視窗**：左側設定面板（裝置狀態卡 / 新增元素 / 元素屬性 /
+  紙張 / 列印五張卡片），右側畫布區附資訊列與縮放狀態列
+- **自由畫布**：文字 / QR Code / 條碼 / 圖片元素（圖片自動轉為黑白點陣），拖曳、角點縮放、對齊線吸附；
+  選取元素後可編輯內容與屬性，右上角 **×** 直接刪除；元素拖曳自動限制在
+  紙張範圍內
+- **高解析預覽**：QR Code / 條碼以 4× 解析度算繪、背景透明，元素重疊時
+  互不遮擋
+- **雙通道列印**：USB（libusb）與藍牙 LE（CoreBluetooth）一鍵切換，
+  藍牙端自動掃描 / 記住上次的裝置
+- **列印設定**：份數、濃度（1–16）、模切/連續紙、間隙長度、水平偏移、
+  上下邊距
+- **列印流程**：CoreText/CoreGraphics 排版 → 384 點陣 1-bit 點陣化 →
+  RLE 行編碼 → LPAPI 協定（經硬體實測校準的位元組串流）
+- **多畫版與檔案**：一個檔案可放多個畫版，每個畫版是一張標籤、各有自己的紙張設定；
+  ⌘S / ⌘O 儲存與開啟 `.p1label` 檔案，未儲存的內容也會自動保留到下次啟動；列印的是目前的畫版
+- **三語介面**：English / 简体中文 / 正體中文，頂部列地球圖示或選單列「語言」
+  即時切換，預設跟隨系統（系統內建選單項目一律跟隨 macOS 語言）
+- **淺色外觀**：app 固定以淺色呈現，深色系統下選取範圍、選單等系統元件
+  同樣維持淺色
 
-## 构建
+## 建置
 
-要求：macOS 12+、Xcode Command Line Tools、[Homebrew](https://brew.sh)。
+需求：macOS 12+、Xcode Command Line Tools、[Homebrew](https://brew.sh)。
 
 ```bash
 brew install libusb
 cd P1Label
-./build.sh          # 产物 P1Label.app，libusb 已打包为自包含应用
+./build.sh          # 產物 P1Label.app，libusb 已打包為獨立完整的應用程式
 ```
 
-无 Xcode 工程 / SPM —— 纯 `swiftc` 脚本构建，新增源文件需同步加入
-`build.sh` 的编译列表。
+無 Xcode 專案 / SPM —— 純 `swiftc` 指令稿建置，新增原始檔需同步加入
+`build.sh` 的編譯清單。
 
 ## 使用
 
-1. 启动 app，顶部设备状态卡选择 **USB** 或 **蓝牙**：
-   - USB：插入打印机即连；连接失败时点 **重连** 重试；
-   - 蓝牙：打印机会被自动扫描，唯一候选自动连接，多台时弹出列表手选；
-     注意多数机型只允许单连接，请先断开手机打印 App 的占用。
-2. 左侧编辑标签，右侧画布拖放排版（拖近其它元素出现粉色对齐标线）；
-   选中元素后可修改内容、字体、字号、字距（字号的百分比）、文字高（百分比）、位置，点选中框右上角的 **×** 删除。
-3. 点右下角 **打 印**，进度显示在状态栏上方。蓝牙权限
-   （NSBluetoothAlwaysUsageDescription）首次使用时系统授权。
+1. 啟動 app，在頂部裝置狀態卡選擇 **USB** 或 **藍牙**：
+   - USB：插入標籤機即連線；連線失敗時按 **重新連線** 重試
+   - 藍牙：自動掃描標籤機，只有一台候選時自動連線，有多台時跳出清單供手動選擇；
+     注意多數機型只允許單一連線，請先中斷手機列印 App 的連線
+2. 左側編輯標籤，右側畫布拖放排版（拖近其他元素時出現粉色對齊線）；
+   選取元素後可修改內容、字型、字級、字距（字級的百分比）、文字高（百分比）、位置，按選取框右上角的 **×** 刪除
+3. 按右下角 **列印**，進度顯示在狀態列上方。藍牙權限
+   （NSBluetoothAlwaysUsageDescription）於首次使用時由系統請求授權
 
-## 纸张尺寸说明（重要）
+## 紙張尺寸說明（重要）
 
-**目前仅在一种纸张上实测通过：40 × 30 mm 模切标签（间隙 3 mm）**——即默认
-文档尺寸。打印路径的所有硬件校准参数（水平校准偏移 `leftPadDots = 68`、盲发
-节奏、浓度曲线）都以它标定。
+**目前僅在一種紙張上實測通過：40 × 30 mm 模切標籤（間隙 3 mm）**——即預設
+文件尺寸。列印路徑的所有硬體校準參數（水平校準偏移 `leftPadDots = 68`、盲送
+節奏、濃度曲線）都以它校準。
 
-- App 内可设置的尺寸范围是宽 20–48 mm、高 10–100 mm，**其他尺寸只是理论可用，
-  未实测**。
-- 换用其他宽度纸张时，内容可能整体水平偏移——先调打印设置里的"水平偏移"
-  补偿；偏移明显异常时需要重新标定 `leftPadDots`（见 `tools/offset_test.py`）。
-- 连续纸（无间隙）模式与更高/更窄纸张的页结束行为未验证。
-- 欢迎实测其他纸张后反馈结果或提交校准参数。
+- App 內可設定的尺寸範圍是寬 20–48 mm、高 10–100 mm，**其他尺寸只是理論可用，
+  未經實測**
+- 換用其他寬度的紙張時，內容可能整體水平偏移——先調整列印設定裡的「水平偏移」
+  補償；偏移明顯異常時需要重新校準 `leftPadDots`（見 `tools/offset_test.py`）
+- 連續紙（無間隙）模式與更高/更窄紙張的頁結束行為未經驗證
+- 歡迎實測其他紙張後回報結果或提交校準參數
 
-## 项目结构
+## 專案結構
 
 ```
 P1Label/
-  build.sh             构建 + 自包含打包 + ad-hoc 签名
+  build.sh             建置 + 獨立打包 + ad-hoc 簽章
   Sources/
-    Strings.swift      全部界面文案（简体 / 繁体 / 英文三列对照）
-    L10n.swift         界面语言的选择、保存与系统语言匹配
-    LPAPI.swift        LPAPI 协议编码（线格式 [0x1F cmd EBV(len) data crc]）
-    P1USB.swift        libusb USB 传输 + P1Transport 协议
-    P1BLE.swift        CoreBluetooth 蓝牙传输（GATT FF00/FF02/FF01，回退 FFE0）
-    LabelRenderer.swift  文档模型 + CoreText/CoreGraphics 渲染 + 光栅化
-    LabelBoards.swift  多画版模型 + .p1label 文件格式 + 自动保存
-    BoardBar.swift     画布上方的画版标签列
-    LabelCanvas.swift  SwiftUI 交互画布（静态手势面拖拽机制，见文件头注释）
-    MainWindow.swift   主窗口界面（设计稿样式：侧栏卡片 / 画布区 / 自绘控件）
-    P1LabelApp.swift   App 入口 + PrintModel
-tools/                 硬件校准/探测脚本与拖拽测量环境（历史产物）
+    Strings.swift      全部介面文案（簡體 / 繁體 / 英文三欄對照）
+    L10n.swift         介面語言的選擇、儲存與系統語言比對
+    LPAPI.swift        LPAPI 協定編碼（線路格式 [0x1F cmd EBV(len) data crc]）
+    P1USB.swift        libusb USB 傳輸 + P1Transport 協定
+    P1BLE.swift        CoreBluetooth 藍牙傳輸（GATT FF00/FF02/FF01，備援 FFE0）
+    LabelRenderer.swift  文件模型 + CoreText/CoreGraphics 算繪 + 點陣化
+    LabelBoards.swift  多畫版模型 + .p1label 檔案格式 + 自動儲存
+    BoardBar.swift     畫布上方的畫版標籤列
+    LabelCanvas.swift  SwiftUI 互動畫布（靜態手勢面拖曳機制，見檔頭註解）
+    MainWindow.swift   主視窗介面（設計稿樣式：側欄卡片 / 畫布區 / 自繪控制項）
+    P1LabelApp.swift   App 進入點 + PrintModel
+tools/                 硬體校準/探測指令稿與拖曳測量環境（歷史產物）
 ```
 
-## 协议与硬件
+## 協定與硬體
 
-- 打印协议逆向自 Detong 官方 BLE SDK（lpapi-ble-uni）的线缆格式，协议为
-  传输无关的纯字节流，USB 与蓝牙走同一编码。
-- `tools/print_test.py` 头注释记录了完整的页数据流；`tools/probe.py`
-  记录了命令表。**修改打印路径（LPAPI/P1USB/P1BLE/LabelRenderer.pagePayload）
-  前请阅读 `AGENTS.md`** —— 其中的字节流节奏是对硬件验证过的设计。
+- 列印協定逆向自 Detong 官方 BLE SDK（lpapi-ble-uni）的線路格式，協定為
+  與傳輸方式無關的純位元組串流，USB 與藍牙走同一套編碼
+- `tools/print_test.py` 檔頭註解記錄了完整的頁資料流；`tools/probe.py`
+  記錄了指令表。**修改列印路徑（LPAPI/P1USB/P1BLE/LabelRenderer.pagePayload）
+  前請閱讀 `AGENTS.md`** —— 其中的位元組串流節奏是經硬體驗證的設計
 
-## 许可
+## 授權
 
-本项目代码以 [GPL-3.0-or-later](LICENSE) 发布。
-第三方组件声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
-（libusb — LGPL-2.1 动态链接；lpapi-ble-uni — ISC，仅作协议来源致谢）。
+本專案程式碼以 [GPL-3.0-or-later](LICENSE) 釋出。
+第三方元件聲明見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
+（libusb — LGPL-2.1 動態連結；lpapi-ble-uni — ISC，僅作協定來源致謝）。
 
-## 免责声明
+## 免責聲明
 
-本项目与打印机制造商无任何关联。协议为独立逆向实现，仅用于对自己拥有的
-设备实现互操作；使用本软件造成的任何后果由使用者自行承担。
+本專案與標籤機製造商無任何關聯。協定為獨立逆向實作，僅用於對自己擁有的
+裝置實現互通；使用本軟體造成的任何後果由使用者自行承擔。
