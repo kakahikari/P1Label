@@ -239,22 +239,25 @@ struct ContentView: View {
                 titleRow
                 toolbarRow
                 HStack(spacing: 0) {
-                    LabelCanvas(model: model,
-                                doc: Binding(
-                                    get: { model.doc },
-                                    // Canvas commits are whole-doc writes; funnel
-                                    // through the history-recording setter.
-                                    set: { model.applyCanvasWrite($0) }),
-                                selection: Binding(
-                                    get: { model.selectedIDs },
-                                    set: { model.setSelection($0) }),
-                                primaryID: Binding(
-                                    get: { model.selectedElementID },
-                                    set: { model.setPrimary($0) }),
-                                scale: $scale,
-                                spacePanning: $model.spacePanning,
-                                snapEnabled: $model.snapEnabled)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 0) {
+                        BoardBar(model: model)
+                        LabelCanvas(model: model,
+                                    doc: Binding(
+                                        get: { model.doc },
+                                        // Canvas commits are whole-doc writes; funnel
+                                        // through the history-recording setter.
+                                        set: { model.applyCanvasWrite($0) }),
+                                    selection: Binding(
+                                        get: { model.selectedIDs },
+                                        set: { model.setSelection($0) }),
+                                    primaryID: Binding(
+                                        get: { model.selectedElementID },
+                                        set: { model.setPrimary($0) }),
+                                    scale: $scale,
+                                    spacePanning: $model.spacePanning,
+                                    snapEnabled: $model.snapEnabled)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                     inspectorDivider
                     InspectorPanel(model: model, scale: $scale)
                         .frame(width: max(inspectorWidth, minInspectorWidth))
@@ -310,9 +313,20 @@ struct ContentView: View {
             // 系统红绿灯由 WindowDragStrip 垂直居中在 48pt 顶栏左侧（右缘 x=70）；
             // 留出 64pt 空位（加左侧 12pt padding 与 12pt spacing，标题从 x=88 起）。
             Spacer().frame(width: 64)
-            Text("P1Label")
+            Text(model.fileName)
                 .font(.designTitle)
                 .foregroundStyle(Design.textPrimary)
+                .lineLimit(1)
+                .help(model.fileURL?.path ?? "")
+            if model.autosaveFailed {
+                Text(L.autosaveFailed)
+                    .font(.designCaption)
+                    .foregroundStyle(Design.stateError)
+            } else if model.hasUnsavedChanges {
+                Text(L.notSaved)
+                    .font(.designCaption)
+                    .foregroundStyle(Design.textTertiary)
+            }
             Spacer()
             paperButton
                 .background(popoverAnchor("paper"))
@@ -397,6 +411,9 @@ struct ContentView: View {
 
     private var toolbarRow: some View {
         HStack(spacing: 8) {
+            IconButton(symbol: "folder", help: L.openFile + " ⌘O") { model.chooseFileToOpen() }
+            IconButton(symbol: "square.and.arrow.down", help: L.saveFile + " ⌘S") { model.saveFile() }
+            Divider().frame(height: 18).overlay(Design.hairline)
             addButton(L.text) { model.addElement(.text) }
             addButton(L.qrCode) { model.addElement(.qr) }
             addButton(L.barcode) { model.addElement(.barcode) }

@@ -19,6 +19,13 @@
 - `P1Label/Sources/History.swift` — 快照式撤销/重做栈（v2 §5.3）。文档写入必须收敛到
   `PrintModel.mutate`（离散修改）或 `editText`（连续击键/滑杆合并为一条撤销）；
   画布手势经 `applyCanvasWrite`。绕过这些入口的写入不会进撤销栈。
+- `P1Label/Sources/LabelBoards.swift` — 多画版（`BoardSet`）、`.p1label` 文件格式（`BoardFile`）与
+  自动保存（`BoardSession`，存于 `~/Library/Application Support/P1Label/session.json`，不再用
+  UserDefaults；旧 key `P1Label.document` 只读，作为升级来源与备份）。`PrintModel.doc` 是当前画版的
+  计算属性，撤销栈每画版一份；切换当前画版必须经 `changeBoards`（先提交未完成的文字编辑）。
+  给元素/文档加字段时用 `decodeIfPresent` + 默认值，旧文件即可继续打开；只有旧版 app 会误读时才升
+  `BoardFile.currentVersion`；数值字段要在 `sanitized` 里限制范围（坏文件会让 app 每次启动都崩溃）。
+- `P1Label/Sources/BoardBar.swift` — 画布上方的画版标签列，纯界面。
 - `P1Label/Sources/MainWindow.swift` — 主窗口骨架：48pt 顶栏 + 44pt 工具栏 + 画布区 +
   280(240–340)pt 检查器 + 32pt 状态条；设备/纸张配置在 308pt popover 卡片。
   系统红绿灯 + `WindowDragStrip`（仅顶栏转发 performDrag，勿开

@@ -30,6 +30,7 @@ import os
 
 /// Print/transport errors only — never log label content.
 private let printLog = Logger(subsystem: "local.p1label", category: "print")
+private let storageLog = Logger(subsystem: "local.p1label", category: "storage")
 
 // MARK: - App entry
 
@@ -45,6 +46,32 @@ struct P1LabelApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         .commands {
+            // Replaces "New Window" too: two windows would share one model.
+            CommandGroup(replacing: .newItem) {
+                Button(L.newFile) { model.newFile() }
+                    .keyboardShortcut("n", modifiers: .command)
+                Button(L.openFile) { model.chooseFileToOpen() }
+                    .keyboardShortcut("o", modifiers: .command)
+                Divider()
+                Button(L.saveFile) { model.saveFile() }
+                    .keyboardShortcut("s", modifiers: .command)
+                Button(L.saveFileAs) { model.saveFileAs() }
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                Divider()
+            }
+            CommandMenu(L.boards) {
+                Button(L.newBoard) { model.addBoard() }
+                    .keyboardShortcut("t", modifiers: .command)
+                Button(L.duplicateBoard) { model.duplicateBoard(model.boardSet.activeID) }
+                Button(L.renameBoard) { model.renameBoard(model.boardSet.activeID) }
+                Button(L.deleteBoard) { model.deleteBoard(model.boardSet.activeID) }
+                    .disabled(model.boardSet.boards.count == 1)
+                Divider()
+                Button(L.previousBoard) { model.selectNeighbourBoard(-1) }
+                    .keyboardShortcut("[", modifiers: [.command, .shift])
+                Button(L.nextBoard) { model.selectNeighbourBoard(1) }
+                    .keyboardShortcut("]", modifiers: [.command, .shift])
+            }
             // ⌘Z / ⇧⌘Z / ⌘C / ⌘V / ⌘D / ⌘A route through the field editor when
             // a text field has focus, so copying out of inspector fields keeps
             // working (AppKit menus fire before the responder chain).
@@ -164,9 +191,27 @@ enum PrintResult: Equatable {
 
 @MainActor
 final class PrintModel: ObservableObject {
-    @Published var doc = LabelDocument() {
-        didSet { schedulePersist() }
+    /// All open boards; the single source of truth for label content.
+    @Published private(set) var boardSet: BoardSet {
+        didSet {
+            // Switching boards is not an edit.
+            if boardSet.boards != oldValue.boards { hasUnsavedChanges = true }
+            schedulePersist()
+        }
     }
+    /// The active board's label: what the canvas, inspector and printing use.
+    var doc: LabelDocument {
+        get { boardSet.document }
+        set { boardSet.document = newValue }
+    }
+    /// The .p1label file ⌘S writes to; nil = never saved to a file.
+    @Published private(set) var fileURL: URL?
+    /// Relative to that file. The boards themselves are always autosaved.
+    @Published private(set) var hasUnsavedChanges: Bool
+    /// File date when last opened or saved here; see `fileChangedOnDisk`.
+    private var fileModified: Date?
+    /// Shown in the title row until an autosave succeeds again.
+    @Published private(set) var autosaveFailed = false
     @Published var selectedElementID: UUID?
     @Published var selectedIDs: Set<UUID> = []
     @Published private(set) var canUndo = false
@@ -191,6 +236,8 @@ final class PrintModel: ObservableObject {
     /// 画布内联文本编辑（§5.5）；nil = 非编辑态。挂在 model 上以便键盘监听
     /// （Esc 取消）与画布、Inspector 共享。
     @Published var inlineEditingID: UUID?
+    /// Lives here so switching boards or saving can commit it first.
+    @Published var inlineDraft = ""
     /// 空格按下 → 画布手势临时变为平移（§5.7）。
     @Published var spacePanning = false
     /// 吸附对齐开关（画布右下角浮动按钮）。
@@ -219,34 +266,42 @@ final class PrintModel: ObservableObject {
     private let defaultsKey = "P1Label.document"
     private let modeKey = "P1Label.transport"
     private let bleDeviceKey = "P1Label.blePeripheral"
-    private var history = HistoryStack()
+    private let sessionURL: URL
+    /// Undo stacks per board, so undo never changes a board you cannot see.
+    private var histories: [UUID: HistoryStack] = [:]
+    private var history: HistoryStack {
+        get { histories[boardSet.activeID] ?? HistoryStack() }
+        set { histories[boardSet.activeID] = newValue }
+    }
 
     var hasSavedBLEDevice: Bool {
         UserDefaults.standard.string(forKey: bleDeviceKey) != nil
     }
 
-    init() {
+    init(sessionURL: URL = BoardSession.defaultURL) {
+        self.sessionURL = sessionURL
+        // The old key is only read, never written or removed: it stays as a
+        // backup of the label from before boards existed.
+        var session = BoardSession.load(
+            from: sessionURL, legacyDocument: UserDefaults.standard.data(forKey: defaultsKey))
+        session.set.updateDocuments(Self.normalizeLoaded)
+        boardSet = session.set
+        fileURL = session.fileURL
+        hasUnsavedChanges = session.hasUnsavedChanges
+        fileModified = session.fileModified
         let snap = UserDefaults.standard.object(forKey: "P1Label.snap")
         snapEnabled = snap == nil ? true : UserDefaults.standard.bool(forKey: "P1Label.snap")
         let grid = UserDefaults.standard.object(forKey: "P1Label.grid")
         showGrid = grid == nil ? true : UserDefaults.standard.bool(forKey: "P1Label.grid")
         mode = UserDefaults.standard.string(forKey: modeKey) == TransportMode.ble.rawValue ? .ble : .usb
-        if let data = UserDefaults.standard.data(forKey: defaultsKey),
-           let saved = try? JSONDecoder().decode(LabelDocument.self, from: data) {
-            doc = saved
+        terminateObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.commitEdits()
+                self?.persistNow()
+            }
         }
-        // Archives saved before presets carry no presetID; adopt one only when
-        // every calibrated value matches (the default 40×30 document is an
-        // exact hit), so the picker never mislabels hand-tuned settings.
-        if doc.presetID == nil,
-           let p = PaperPreset.matching(widthMM: doc.widthMM, heightMM: doc.heightMM,
-                                        isDieCut: doc.isDieCut, gapLenMM: doc.gapLenMM) {
-            doc.presetID = p.id
-        }
-        // One-time migration: pull saved elements back inside the paper.
-        // Archives saved with the old drag clamp may hold off-paper elements
-        // that rendered invisible yet still counted ("空画布却有 N 个元素").
-        Self.clampedIntoPaper(&doc)
         ble.onDisconnect = { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.connected else { return }
@@ -255,6 +310,231 @@ final class PrintModel: ObservableObject {
                 self.deviceInfo = nil
             }
         }
+    }
+
+    /// Fix-ups for every label read from disk (session, old archive or file).
+    private static func normalizeLoaded(_ doc: inout LabelDocument) {
+        // Archives saved before presets carry no presetID; adopt one only when
+        // every calibrated value matches (the default 40×30 document is an
+        // exact hit), so the picker never mislabels hand-tuned settings.
+        if doc.presetID == nil,
+           let p = PaperPreset.matching(widthMM: doc.widthMM, heightMM: doc.heightMM,
+                                        isDieCut: doc.isDieCut, gapLenMM: doc.gapLenMM) {
+            doc.presetID = p.id
+        }
+        // Pull invisible elements back inside the paper. Archives saved with the
+        // old drag clamp may hold off-paper elements that rendered invisible
+        // yet still counted ("空画布却有 N 个元素"). Partly visible ones stay:
+        // a file must reopen with the layout it was saved with.
+        let paper = LabelRenderer.contentSize(doc)
+        var clamped = doc
+        clampedIntoPaper(&clamped)
+        for i in doc.elements.indices
+        where doc.elements[i].x >= paper.width || doc.elements[i].y >= paper.height {
+            doc.elements[i] = clamped.elements[i]
+        }
+    }
+
+    // MARK: Boards
+
+    func selectBoard(_ id: UUID) {
+        guard id != boardSet.activeID else { return }
+        changeBoards { $0.select(id) }
+    }
+
+    func selectNeighbourBoard(_ step: Int) { changeBoards { $0.selectNeighbour(step) } }
+    func addBoard() { changeBoards { $0.addBlank() } }
+    func duplicateBoard(_ id: UUID) { changeBoards { $0.duplicate(id) } }
+
+    func renameBoard(_ id: UUID) {
+        guard let board = boardSet.boards.first(where: { $0.id == id }) else { return }
+        let field = NSTextField(string: board.name)
+        field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
+        let alert = NSAlert()
+        alert.messageText = L.renameBoardTitle
+        alert.accessoryView = field
+        alert.addButton(withTitle: L.ok)
+        alert.addButton(withTitle: L.cancel).keyEquivalent = "\u{1b}"
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        boardSet.rename(id, to: field.stringValue)
+    }
+
+    /// Asks first: a deleted board cannot be brought back with undo.
+    func deleteBoard(_ id: UUID) {
+        guard boardSet.boards.count > 1,
+              let board = boardSet.boards.first(where: { $0.id == id }) else { return }
+        let alert = NSAlert()
+        alert.messageText = L.deleteBoardTitle(board.name)
+        alert.informativeText = L.deleteBoardDetail
+        alert.addButton(withTitle: L.delete).hasDestructiveAction = true
+        alert.addButton(withTitle: L.cancel).keyEquivalent = "\u{1b}"
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        removeBoard(id)
+    }
+
+    func removeBoard(_ id: UUID) {
+        changeBoards { $0.remove(id) }
+        histories[id] = nil
+    }
+
+    /// Every change of the active board goes through here: finish the edit in
+    /// progress on the old board, then drop state that refers to its elements.
+    private func changeBoards(_ body: (inout BoardSet) -> Void) {
+        commitEdits()
+        let oldID = boardSet.activeID
+        let oldPaper = LabelRenderer.contentSize(doc)
+        var updated = boardSet
+        body(&updated)
+        guard updated != boardSet else { return }
+        boardSet = updated
+        guard updated.activeID != oldID else { return }
+        setSelection([])
+        publishHistoryFlags()
+        // Same paper: keep the user's zoom and scroll position.
+        if LabelRenderer.contentSize(doc) != oldPaper { requestFit() }
+    }
+
+    /// Finish inline and coalesced text edits.
+    private func commitEdits() {
+        if inlineEditingID != nil { endInlineEdit(commit: inlineDraft) }
+        commitPendingTextEdit()
+    }
+
+    // MARK: Files
+
+    private static let fileType = UTType(filenameExtension: BoardFile.fileExtension) ?? .json
+
+    /// Shown in the title row.
+    var fileName: String {
+        fileURL?.deletingPathExtension().lastPathComponent ?? L.untitled
+    }
+
+    /// One empty label on the current paper.
+    func newFile() {
+        guard confirmDiscardingChanges() else { return }
+        var blank = doc
+        blank.elements = []
+        replaceBoards(BoardSet(document: blank), fileURL: nil)
+    }
+
+    func chooseFileToOpen() {
+        guard confirmDiscardingChanges() else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [Self.fileType]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try openFile(url)
+        } catch {
+            showAlert(L.openFailed, error)
+        }
+    }
+
+    /// Leaves the current boards untouched when the file cannot be read.
+    func openFile(_ url: URL) throws {
+        let modified = Self.modificationDate(url)
+        var opened = try BoardFile.decode(try Data(contentsOf: url))
+        opened.updateDocuments(Self.normalizeLoaded)
+        replaceBoards(opened, fileURL: url)
+        fileModified = modified
+    }
+
+    private func replaceBoards(_ set: BoardSet, fileURL url: URL?) {
+        histories = [:]
+        changeBoards { $0 = set }
+        histories = [:]   // committing the last edit may have recorded an entry
+        setSelection([])  // reopening the same file keeps the active board's id
+        publishHistoryFlags()
+        fileURL = url
+        fileModified = nil
+        hasUnsavedChanges = false
+        schedulePersist()
+    }
+
+    private static func modificationDate(_ url: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+
+    /// Another app or a sync service wrote the file after we last read or wrote
+    /// it. The boards come back from the autosaved session, so without this
+    /// check ⌘S would replace the newer file with older content.
+    var fileChangedOnDisk: Bool {
+        guard let fileURL, let current = Self.modificationDate(fileURL) else { return false }
+        // Sessions written before this date was recorded: unknown, so ask once.
+        guard let fileModified else { return true }
+        return abs(current.timeIntervalSince(fileModified)) > 0.001
+    }
+
+    /// Returns false when nothing was saved (cancelled or failed).
+    @discardableResult
+    func saveFile() -> Bool {
+        guard let fileURL else { return saveFileAs() }
+        if fileChangedOnDisk {
+            let alert = NSAlert()
+            alert.messageText = L.changedOnDiskTitle(fileName)
+            alert.informativeText = L.changedOnDiskDetail
+            alert.addButton(withTitle: L.saveFileAs)
+            alert.addButton(withTitle: L.cancel).keyEquivalent = "\u{1b}"
+            alert.addButton(withTitle: L.overwrite).hasDestructiveAction = true
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: return saveFileAs()
+            case .alertThirdButtonReturn: break
+            default: return false
+            }
+        }
+        return write(to: fileURL)
+    }
+
+    @discardableResult
+    func saveFileAs() -> Bool {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [Self.fileType]
+        panel.nameFieldStringValue = fileName
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        return write(to: url)
+    }
+
+    private func write(to url: URL) -> Bool {
+        do {
+            try saveFile(to: url)
+            return true
+        } catch {
+            showAlert(L.saveFailed, error)
+            return false
+        }
+    }
+
+    func saveFile(to url: URL) throws {
+        commitEdits()
+        try BoardFile.encode(boardSet).write(to: url, options: .atomic)
+        fileURL = url
+        fileModified = Self.modificationDate(url)
+        hasUnsavedChanges = false
+        schedulePersist()
+    }
+
+    /// Returns true when the current boards may be replaced.
+    private func confirmDiscardingChanges() -> Bool {
+        commitEdits()
+        guard hasUnsavedChanges else { return true }
+        let alert = NSAlert()
+        alert.messageText = L.unsavedTitle(fileName)
+        alert.informativeText = L.unsavedDetail
+        alert.addButton(withTitle: L.saveFile)
+        alert.addButton(withTitle: L.cancel).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: L.dontSave).hasDestructiveAction = true
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return saveFile()
+        case .alertThirdButtonReturn: return true
+        default: return false
+        }
+    }
+
+    private func showAlert(_ title: String, _ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = error.localizedDescription
+        alert.runModal()
     }
 
     // MARK: History / mutate (§5.3)
@@ -640,6 +920,7 @@ final class PrintModel: ObservableObject {
               let el = doc.elements.first(where: { $0.id == id }),
               el.kind == .text, !el.hidden else { return }
         commitPendingTextEdit()
+        inlineDraft = el.text
         inlineEditingID = id
     }
 
@@ -796,7 +1077,10 @@ final class PrintModel: ObservableObject {
     }
 
     private func handleKeyEvent(_ event: NSEvent) -> NSEvent? {
-        guard let window = event.window, window == NSApp.keyWindow else { return event }
+        // An alert or file panel is the key window while it runs: its Delete,
+        // Enter, Esc and arrow keys must not reach the canvas behind it.
+        guard NSApp.modalWindow == nil,
+              let window = event.window, window == NSApp.keyWindow else { return event }
         // Text fields (inspector TextField/TextEditor, inline canvas editor) keep their own keys.
         if window.firstResponder is NSTextView {
             // 画布内联编辑中 Esc 取消（§5.5）。
@@ -848,6 +1132,7 @@ final class PrintModel: ObservableObject {
     // MARK: Persistence
 
     private var persistTask: Task<Void, Never>?
+    private var terminateObserver: NSObjectProtocol?
 
     /// Debounced save — dragging mutates the doc every frame.
     private func schedulePersist() {
@@ -855,9 +1140,20 @@ final class PrintModel: ObservableObject {
         persistTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard !Task.isCancelled, let self else { return }
-            if let data = try? JSONEncoder().encode(self.doc) {
-                UserDefaults.standard.set(data, forKey: self.defaultsKey)
-            }
+            self.persistNow()
+        }
+    }
+
+    private func persistNow() {
+        persistTask?.cancel()
+        do {
+            try BoardSession(set: boardSet, fileURL: fileURL, hasUnsavedChanges: hasUnsavedChanges,
+                             fileModified: fileModified)
+                .write(to: sessionURL)
+            if autosaveFailed { autosaveFailed = false }
+        } catch {
+            if !autosaveFailed { autosaveFailed = true }
+            storageLog.error("autosave failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 

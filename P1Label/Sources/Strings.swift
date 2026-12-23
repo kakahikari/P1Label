@@ -47,6 +47,79 @@ enum L {
     static var zoomOut: String { s("缩小", "縮小", "Zoom Out") }
     static var fitWindow: String { s("适应窗口", "符合視窗大小", "Fit to Window") }
 
+    // MARK: Boards and files
+
+    static var newFile: String { s("新建文件", "新增檔案", "New") }
+    static var openFile: String { s("打开…", "開啟…", "Open…") }
+    static var saveFile: String { s("保存", "儲存", "Save") }
+    static var saveFileAs: String { s("另存为…", "另存新檔…", "Save As…") }
+    static var boards: String { s("画板", "畫版", "Boards") }
+    static var newBoard: String { s("新建画板", "新增畫版", "New Board") }
+    static var duplicateBoard: String { s("复制画板", "製作畫版複本", "Duplicate Board") }
+    static var renameBoard: String { s("重命名画板…", "重新命名畫版…", "Rename Board…") }
+    static var deleteBoard: String { s("删除画板…", "刪除畫版…", "Delete Board…") }
+    static var previousBoard: String { s("上一个画板", "上一個畫版", "Previous Board") }
+    static var nextBoard: String { s("下一个画板", "下一個畫版", "Next Board") }
+    static func boardName(_ n: Int) -> String { s("画板 \(n)", "畫版 \(n)", "Board \(n)") }
+    static func boardCopyName(_ name: String) -> String {
+        s("\(name) 副本",
+          "\(name) 複本",
+          "\(name) copy")
+    }
+    static var autosaveFailed: String {
+        s("自动保存失败，请另存为文件",
+          "自動儲存失敗，請另存檔案",
+          "Autosave failed. Save to a file.")
+    }
+    static func changedOnDiskTitle(_ name: String) -> String {
+        s("“\(name)”可能已被其他程序修改",
+          "「\(name)」可能已被其他程式修改",
+          "“\(name)” may have been changed by another app")
+    }
+    static var changedOnDiskDetail: String {
+        s("覆盖会丢失那些修改。也可以另存为新文件。",
+          "覆寫會失去那些修改。也可以另存成新檔案。",
+          "Overwriting it discards those changes. You can also save to a new file.")
+    }
+    static var overwrite: String { s("覆盖", "覆寫", "Overwrite") }
+    static var notSaved: String { s("未保存", "尚未儲存", "Not saved") }
+    static var ok: String { s("好", "好", "OK") }
+    static var cancel: String { s("取消", "取消", "Cancel") }
+    static var dontSave: String { s("不保存", "不儲存", "Don’t Save") }
+    static var renameBoardTitle: String { s("重命名画板", "重新命名畫版", "Rename Board") }
+    static func deleteBoardTitle(_ name: String) -> String {
+        s("要删除“\(name)”吗？",
+          "要刪除「\(name)」嗎？",
+          "Delete “\(name)”?")
+    }
+    static var deleteBoardDetail: String {
+        s("这个画板的内容会一起删除，无法恢复",
+          "這個畫版的內容會一起刪除，無法還原",
+          "Its contents are deleted too. This cannot be undone.")
+    }
+    static func unsavedTitle(_ name: String) -> String {
+        s("要先保存“\(name)”的更改吗？",
+          "要先儲存「\(name)」的變更嗎？",
+          "Save the changes to “\(name)” first?")
+    }
+    static var unsavedDetail: String {
+        s("如果不保存，当前所有画板的更改都会丢失",
+          "不儲存的話，目前所有畫版的變更都會消失",
+          "If you don’t save, the changes to all current boards are lost.")
+    }
+    static var openFailed: String { s("无法打开文件", "無法開啟檔案", "Could Not Open File") }
+    static var saveFailed: String { s("无法保存文件", "無法儲存檔案", "Could Not Save File") }
+    static var notABoardFile: String {
+        s("这不是 P1Label 的标签文件，或文件已损坏",
+          "這不是 P1Label 的標籤檔，或檔案已損壞",
+          "This is not a P1Label label file, or it is damaged.")
+    }
+    static var newerVersion: String {
+        s("这个文件是用较新版本的 P1Label 保存的，请更新 app 后再打开",
+          "這個檔案是用較新版本的 P1Label 儲存的，請更新 app 再開啟",
+          "This file was saved by a newer version of P1Label. Update the app to open it.")
+    }
+
     // MARK: Label elements
 
     static var text: String { s("文字", "文字", "Text") }

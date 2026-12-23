@@ -21,6 +21,8 @@ printer, over USB (libusb) and Bluetooth LE (CoreBluetooth).
   上下边距
 - **打印管线**：CoreText/CoreGraphics 排版 → 384 点阵 1-bit 光栅 →
   RLE 行编码 → LPAPI 协议（对硬件实测校准的字节流）
+- **多画版与文件**：一个文件可放多个画版，每个画版是一张标签、各有自己的纸张设置；
+  ⌘S / ⌘O 保存与打开 `.p1label` 文件，未保存的内容也会自动保留到下次启动；打印的是当前画版
 - **三语界面**：English / 简体中文 / 正體中文，顶栏地球图标或菜单栏「语言」
   即时切换，默认跟随系统（系统自带菜单项始终跟随 macOS 语言）
 - **浅色外观**：app 固定浅色渲染，深色系统下选区、菜单等系统部件
@@ -75,6 +77,8 @@ P1Label/
     P1USB.swift        libusb USB 传输 + P1Transport 协议
     P1BLE.swift        CoreBluetooth 蓝牙传输（GATT FF00/FF02/FF01，回退 FFE0）
     LabelRenderer.swift  文档模型 + CoreText/CoreGraphics 渲染 + 光栅化
+    LabelBoards.swift  多画版模型 + .p1label 文件格式 + 自动保存
+    BoardBar.swift     画布上方的画版标签列
     LabelCanvas.swift  SwiftUI 交互画布（静态手势面拖拽机制，见文件头注释）
     MainWindow.swift   主窗口界面（设计稿样式：侧栏卡片 / 画布区 / 自绘控件）
     P1LabelApp.swift   App 入口 + PrintModel

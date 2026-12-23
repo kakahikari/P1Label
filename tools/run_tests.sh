@@ -18,6 +18,7 @@ swiftc -Onone \
     "$ROOT/P1Label/Sources/PaperSizes.swift" \
     "$ROOT/P1Label/Sources/History.swift" \
     "$ROOT/P1Label/Sources/LabelRenderer.swift" \
+    "$ROOT/P1Label/Sources/LabelBoards.swift" \
     "$ROOT/P1Label/Sources/CanvasResize.swift" \
     "$ROOT/tools/tests/UnitTests.swift"
 

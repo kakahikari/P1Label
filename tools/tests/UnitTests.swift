@@ -18,7 +18,7 @@
 // with this program. If not, see <https://www.gnu.org/licenses/>.
 //
 // Standalone unit tests for pure-Swift P1Label modules (LPAPI, HistoryStack,
-// PaperPreset, LabelRenderer, CanvasResize). Run via `tools/run_tests.sh`.
+// PaperPreset, LabelRenderer, CanvasResize, LabelBoards). Run via `tools/run_tests.sh`.
 
 import CoreGraphics
 import Foundation
@@ -410,6 +410,128 @@ private func testTextStyle() {
     } else { check(false, "styled resize preview non-nil") }
 }
 
+// MARK: - Boards, file format and session tests
+
+private func testBoards() {
+    var set = BoardSet(document: LabelDocument())
+    let first = set.activeID
+    set.document.widthMM = 44
+    set.document.leftPadDots = 70
+    set.addBlank()
+    checkEqual(set.boards.count, 2, "board added")
+    check(set.activeID != first, "new board becomes active")
+    check(set.document.elements.isEmpty, "new board is empty")
+    checkEqual(set.document.widthMM, 44, "new board keeps the paper")
+    checkEqual(set.document.leftPadDots, 70, "new board keeps the calibration")
+
+    set.document.heightMM = 50
+    set.select(first)
+    checkEqual(set.document.heightMM, 30, "editing one board leaves the other alone")
+    set.select(UUID())
+    checkEqual(set.activeID, first, "unknown id is ignored")
+    set.selectNeighbour(-1)
+    checkEqual(set.activeIndex, 1, "previous wraps around")
+    set.selectNeighbour(1)
+    checkEqual(set.activeIndex, 0, "next wraps around")
+
+    set.duplicate(first)
+    checkEqual(set.boards.map(\.name), [L.boardName(1), L.boardCopyName(L.boardName(1)), L.boardName(2)], "copy sits next to its source")
+    check(Set(set.boards[0].document.elements.map(\.id))
+        .isDisjoint(with: set.boards[1].document.elements.map(\.id)), "copied elements get new ids")
+    set.rename(first, to: "  地址  ")
+    set.rename(first, to: "   ")
+    checkEqual(set.boards[0].name, "地址", "rename trims, blank name is ignored")
+
+    for id in set.boards.map(\.id) { set.remove(id) }
+    checkEqual(set.boards.count, 1, "last board cannot be removed")
+    checkEqual(set.boards[0].id, set.activeID, "a removed active board hands over")
+}
+
+private func testBoardFile() {
+    // Round-trip with an image element on the second board.
+    guard var image = imageElement(makePNG(20, 10) { x, _ in x < 10 ? 0 : 255 }, size: 40) else {
+        return check(false, "PNG imports")
+    }
+    image.brightness = 15
+    var styled = LabelElement(kind: .text, text: "字體")
+    styled.fontFamily = "PingFang TC"; styled.tracking = 25; styled.textHeight = 150
+    var set = BoardSet(document: LabelDocument())
+    set.addBlank()
+    set.document.elements = [image, styled]
+    let data = try! BoardFile.encode(set)
+    checkEqual(try? BoardFile.decode(data), set, "file round-trips boards, image, text style and active board")
+
+    // Older file without newer fields; newer file with fields we do not know.
+    func file(_ version: Int, _ element: String, paper: String = "") -> Data {
+        Data(#"{"format":"p1label","version":\#(version),"future":1,"boards":[{"id":"\#(UUID().uuidString)","name":"A","document":{\#(paper)"elements":[\#(element)]}}]}"#.utf8)
+    }
+    let old = try? BoardFile.decode(file(1, #"{"kind":"text","text":"hi","futureFont":"X"}"#))
+    checkEqual(old?.document.elements.first?.text, "hi", "missing and unknown fields are fine")
+    checkEqual(old?.document.elements.first?.fontSize, 24, "missing field gets its default")
+
+    func error(_ data: Data) -> BoardFileError? {
+        do { _ = try BoardFile.decode(data); return nil } catch { return error as? BoardFileError }
+    }
+    checkEqual(error(file(99, "")), .newerVersion, "newer version refused")
+    checkEqual(error(Data("junk".utf8)), .notABoardFile, "junk refused")
+    checkEqual(error(Data(#"{"widthMM":40}"#.utf8)), .notABoardFile, "foreign JSON refused")
+    checkEqual(error(Data(#"{"format":"p1label","version":1,"boards":[]}"#.utf8)), .notABoardFile,
+               "file without boards refused")
+
+    // Absurd numbers must not crash the renderer.
+    let min = Int.min, max = Int.max
+    let wild = file(1, #"{"kind":"text","text":"hi","x":\#(min),"y":\#(max),"width":\#(max),"fontSize":-5},{"kind":"qr","text":"a","size":\#(max)}"#,
+                    paper: #""widthMM":1e300,"heightMM":-1e300,"leftPadDots":\#(max),"rasterWidth":-8,"#)
+    if let doc = (try? BoardFile.decode(wild))?.document {
+        check(!LabelRenderer.renderGray(doc).pixels.isEmpty, "out-of-range file renders")
+    } else { check(false, "out-of-range file is clamped, not refused") }
+
+    // Image size: width and height are each in range, the bitmap must be too.
+    for (size, aspect) in [("1000", "1000"), ("300", "1e100"), ("300", "-1")] {
+        let bad = file(1, #"{"kind":"image","size":\#(size),"imageAspect":\#(aspect),"brightness":\#(max)}"#)
+        if let el = (try? BoardFile.decode(bad))?.document.elements.first {
+            check(el.size >= 1 && el.size * el.imageHeight(width: el.size) <= 1_000_000, "image \(size)×\(aspect) is limited")
+            checkEqual(el.brightness, 100, "brightness is limited")
+        } else { check(false, "bad image size is clamped, not refused") }
+    }
+}
+
+private func testBoardSession() {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let url = dir.appendingPathComponent("nested/session.json")
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    // Upgrade: the single label from UserDefaults becomes board 1.
+    var legacy = LabelDocument()
+    legacy.elements[0].text = "舊內容"
+    let legacyData = try! JSONEncoder().encode(legacy)
+    var session = BoardSession.load(from: url, legacyDocument: legacyData)
+    checkEqual(session.set.boards.count, 1, "legacy label becomes one board")
+    checkEqual(session.set.document, legacy, "legacy label content is kept")
+    check(session.hasUnsavedChanges, "legacy label counts as unsaved")
+
+    // The session file wins over the legacy label afterwards.
+    session.set.addBlank()
+    session.fileURL = URL(fileURLWithPath: "/tmp/標籤.p1label")
+    session.hasUnsavedChanges = false
+    session.fileModified = Date()
+    try! session.write(to: url)
+    let restored = BoardSession.load(from: url, legacyDocument: legacyData)
+    checkEqual(restored.set, session.set, "session restores every board")
+    checkEqual(restored.fileURL?.path, "/tmp/標籤.p1label", "session remembers its file")
+    check(abs(restored.fileModified!.timeIntervalSince(session.fileModified!)) < 0.001, "session remembers the file date")
+    check(!restored.hasUnsavedChanges, "session remembers the saved state")
+
+    // A damaged session is set aside, not overwritten.
+    try! Data("junk".utf8).write(to: url)
+    checkEqual(BoardSession.load(from: url, legacyDocument: legacyData).set.document, legacy,
+               "damaged session falls back to the legacy label")
+    let left = try! FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
+    check(left.count == 1 && left[0].hasPrefix("session-unreadable-"), "damaged session is kept")
+
+    check(!BoardSession.load(from: url, legacyDocument: nil).hasUnsavedChanges, "first launch is clean")
+}
+
 @main
 struct P1LabelUnitTests {
     static func main() {
@@ -420,6 +542,9 @@ struct P1LabelUnitTests {
         testL10n()
         testImageElement()
         testTextStyle()
+        testBoards()
+        testBoardFile()
+        testBoardSession()
 
         print("P1Label unit tests: \(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)

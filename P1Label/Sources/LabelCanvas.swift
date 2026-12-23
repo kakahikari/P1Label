@@ -67,8 +67,6 @@ struct LabelCanvas: View {
     /// Paper top-left in viewport coordinates (pan/zoom view state, §5.7).
     @State private var offset: CGPoint = CGPoint(x: 60, y: 40)
     @State private var viewportSize: CGSize = .zero
-    /// Inline text editor draft (§5.5).
-    @State private var inlineDraft = ""
     @FocusState private var inlineFocus: Bool
     /// Double-click detection for inline editing.
     @State private var lastClick: (time: Date, point: CGPoint)?
@@ -239,8 +237,7 @@ struct LabelCanvas: View {
                 }
             }
             .onChange(of: model.inlineEditingID) { id in
-                guard let id else { return }
-                inlineDraft = doc.elements.first(where: { $0.id == id })?.text ?? ""
+                guard id != nil else { return }
                 DispatchQueue.main.async { inlineFocus = true }
             }
         }
@@ -850,8 +847,8 @@ struct LabelCanvas: View {
         if let id = model.inlineEditingID,
            let el = doc.elements.first(where: { $0.id == id }) {
             let rect = elementRect(el, s: s)
-            TextField("", text: $inlineDraft, onCommit: {
-                model.endInlineEdit(commit: inlineDraft)
+            TextField("", text: $model.inlineDraft, onCommit: {
+                model.endInlineEdit(commit: model.inlineDraft)
             })
             .textFieldStyle(.plain)
             .font(inlineFont(el, s: s))
@@ -863,7 +860,7 @@ struct LabelCanvas: View {
             .offset(x: offset.x + rect.minX, y: offset.y + rect.minY)
             .onChange(of: inlineFocus) { focused in
                 if !focused, model.inlineEditingID != nil {
-                    model.endInlineEdit(commit: inlineDraft)
+                    model.endInlineEdit(commit: model.inlineDraft)
                 }
             }
         }
