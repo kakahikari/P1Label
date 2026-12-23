@@ -32,7 +32,7 @@ printer, over USB (libusb) and Bluetooth LE (CoreBluetooth).
 
 ## 建置
 
-需求：macOS 12+、Xcode Command Line Tools、[Homebrew](https://brew.sh)。
+需求：macOS 13+、Xcode Command Line Tools、[Homebrew](https://brew.sh)。
 
 ```bash
 brew install libusb
@@ -42,6 +42,16 @@ cd P1Label
 
 無 Xcode 專案 / SPM —— 純 `swiftc` 指令稿建置，新增原始檔需同步加入
 `build.sh` 的編譯清單。
+
+### 找不到 `SwiftUIMacros` 外掛
+
+只安裝 Command Line Tools 並使用 macOS 27.3 SDK 時，建置可能出現
+`plugin for module 'SwiftUIMacros' not found`。可改用較舊的 SDK，已用 26.5 實測建置成功：
+
+```bash
+ls /Library/Developer/CommandLineTools/SDKs     # 查看已安裝的 SDK
+SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ./build.sh
+```
 
 ## 使用
 
