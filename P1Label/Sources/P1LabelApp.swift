@@ -372,17 +372,22 @@ final class PrintModel: ObservableObject {
     func duplicateBoard(_ id: UUID) { changeBoards { $0.duplicate(id) } }
 
     func renameBoard(_ id: UUID) {
-        guard let board = boardSet.boards.first(where: { $0.id == id }) else { return }
-        let field = NSTextField(string: board.name)
+        guard let board = boardSet.boards.first(where: { $0.id == id }),
+              let name = askForName(L.renameBoardTitle, initial: board.name) else { return }
+        boardSet.rename(id, to: name)
+    }
+
+    /// Nil when cancelled.
+    private func askForName(_ title: String, initial: String) -> String? {
+        let field = NSTextField(string: initial)
         field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
         let alert = NSAlert()
-        alert.messageText = L.renameBoardTitle
+        alert.messageText = title
         alert.accessoryView = field
         alert.addButton(withTitle: L.ok)
         alert.addButton(withTitle: L.cancel).keyEquivalent = "\u{1b}"
         alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        boardSet.rename(id, to: field.stringValue)
+        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
     }
 
     /// Asks first: a deleted board cannot be brought back with undo.
@@ -839,6 +844,66 @@ final class PrintModel: ObservableObject {
         }
     }
 
+    /// Papers the user named, shared by all labels.
+    @Published private(set) var savedPapers = SavedPaper.load() {
+        didSet { SavedPaper.store(savedPapers) }
+    }
+
+    /// The saved paper this label uses; nil once any of its values was edited.
+    var currentSavedPaper: SavedPaper? {
+        savedPapers.first { $0.id == doc.presetID && $0.matches(doc) }
+    }
+
+    func applySavedPaper(_ paper: SavedPaper) {
+        mutate { d in
+            paper.apply(to: &d)
+            Self.clampedIntoPaper(&d)
+        }
+    }
+
+    /// Name the current paper setup. An existing name is replaced after asking,
+    /// which is also how a saved paper gets updated.
+    func saveCurrentPaper() {
+        let base = savedPapers.first { $0.id == doc.presetID }
+        guard let input = askForName(L.savePaperTitle, initial: base?.name ?? paperSummary) else { return }
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        if savedPapers.contains(where: { $0.name == name }) {
+            let alert = NSAlert()
+            alert.messageText = L.replacePaperTitle(name)
+            alert.informativeText = L.replacePaperDetail
+            alert.addButton(withTitle: L.replace)
+            alert.addButton(withTitle: L.cancel).keyEquivalent = "\u{1b}"
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        storePaper(named: name)
+    }
+
+    func storePaper(named name: String) {
+        var paper = SavedPaper(name: name, from: doc)
+        if let i = savedPapers.firstIndex(where: { $0.name == name }) {
+            paper.id = savedPapers[i].id
+            savedPapers[i] = paper
+        } else {
+            savedPapers.append(paper)
+        }
+        mutate { $0.presetID = paper.id }
+    }
+
+    func confirmDeletingPaper(_ paper: SavedPaper) {
+        let alert = NSAlert()
+        alert.messageText = L.deleteBoardTitle(paper.name)
+        alert.informativeText = L.deletePaperDetail
+        alert.addButton(withTitle: L.delete).hasDestructiveAction = true
+        alert.addButton(withTitle: L.cancel).keyEquivalent = "\u{1b}"
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        deletePaper(paper.id)
+    }
+
+    func deletePaper(_ id: String) {
+        savedPapers.removeAll { $0.id == id }
+    }
+
     /// Hand edits to paper geometry demote to 自定义 and re-clamp elements.
     func editPaper(_ body: (inout LabelDocument) -> Void) {
         mutate { d in
@@ -1092,6 +1157,8 @@ final class PrintModel: ObservableObject {
     /// Canvas viewport frame in screen coords (updated by LabelCanvas 的
     /// FrameProbe)；⌘滚轮/滚轮平移命中判定用。
     var canvasScreenFrame: CGRect?
+    /// The cards lie over the canvas; their lists need the scroll wheel.
+    var popoverOpen = false
     /// (local x, y in viewport top-left coords, dX, dY, isZoom)
     var canvasScrollHandler: ((CGFloat, CGFloat, CGFloat, CGFloat, Bool) -> Void)?
 
@@ -1156,7 +1223,7 @@ final class PrintModel: ObservableObject {
     }
 
     private func handleScrollEvent(_ event: NSEvent) -> NSEvent? {
-        guard imageDraft == nil, let frame = canvasScreenFrame,
+        guard imageDraft == nil, !popoverOpen, let frame = canvasScreenFrame,
               frame.contains(NSEvent.mouseLocation) else { return event }
         // Screen → viewport top-left coordinates.
         let x = NSEvent.mouseLocation.x - frame.minX

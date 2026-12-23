@@ -282,6 +282,7 @@ struct ContentView: View {
             }
         }
         .onPreferenceChange(PopoverAnchorKey.self) { anchorFrames = $0 }
+        .onChange(of: showDevicePopover || showPaperPopover) { model.popoverOpen = $0 }
         .ignoresSafeArea(edges: .top)
         .sheet(item: $model.imageDraft) { ImageEditor(model: model, draft: $0) }
         .onAppear {
@@ -354,10 +355,12 @@ struct ContentView: View {
             showDevicePopover = false
         } label: {
             HStack(spacing: 6) {
-                Text(L.paperButton(model.paperSummary))
+                Text(L.paperButton(model.currentSavedPaper.map { L.savedPaperOption($0.name) } ?? model.paperSummary))
                     .font(.designBody)
                     .foregroundStyle(Design.textPrimary)
                     .lineLimit(1)
+                    .frame(maxWidth: 240)
+                    .fixedSize()
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(Design.textTertiary)
@@ -743,15 +746,12 @@ private struct PaperPopover: View {
     // never claims values that were changed since (v1 semantics preserved).
     private var paperSelection: Binding<String> {
         Binding(
-            get: {
-                guard let id = model.doc.presetID, PaperPreset.byID(id) != nil else {
-                    return PaperPreset.customID
-                }
-                return id
-            },
+            get: { model.currentSavedPaper?.id ?? selectedPreset?.id ?? PaperPreset.customID },
             set: { id in
                 if let p = PaperPreset.byID(id) {
                     model.applyPreset(p)
+                } else if let paper = model.savedPapers.first(where: { $0.id == id }) {
+                    model.applySavedPaper(paper)
                 } else {
                     model.editPaper { $0.presetID = nil }
                 }
@@ -792,7 +792,12 @@ private struct PaperPopover: View {
 
     /// 仅自定义/未验证纸张显示警告条（§6.3）。
     private var unverified: Bool {
-        selectedPreset.map { !$0.hardwareVerified } ?? true
+        if let selectedPreset { return !selectedPreset.hardwareVerified }
+        // A saved copy of a verified paper is as good as the catalog entry.
+        let doc = model.doc
+        return PaperPreset.matching(widthMM: doc.widthMM, heightMM: doc.heightMM,
+                                    isDieCut: doc.isDieCut, gapLenMM: doc.gapLenMM)
+            .map { !$0.hardwareVerified || $0.leftPadDots != doc.leftPadDots } ?? true
     }
 
     var body: some View {
@@ -805,6 +810,7 @@ private struct PaperPopover: View {
                 RowLabel(L.size, width: 36)
                 PickerField(selection: paperSelection,
                             options: PaperPreset.all.map { ($0.name, $0.id) }
+                                    + model.savedPapers.map { (L.savedPaperOption($0.name), $0.id) }
                                     + [(L.custom, PaperPreset.customID)])
             }
 
@@ -875,6 +881,77 @@ private struct PaperPopover: View {
                              range: 0...10, step: 0.5,
                              format: { String(format: "%.1f mm", $0) })
             }
+
+            Divider().overlay(Design.hairline)
+            savedSection
         }
+    }
+
+    // MARK: Saved papers
+
+    @ViewBuilder
+    private var savedSection: some View {
+        HStack {
+            Text(L.savedPapers)
+                .font(.designCaption)
+                .foregroundStyle(Design.textSecondary)
+            Spacer(minLength: 0)
+            PillButton(L.saveCurrentPaper) { model.saveCurrentPaper() }
+        }
+        if model.savedPapers.isEmpty {
+            Text(L.noSavedPapers)
+                .font(.designCaption)
+                .foregroundStyle(Design.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            let rows = VStack(spacing: 2) {
+                ForEach(model.savedPapers) { savedRow($0) }
+            }
+            // A few rows show in full, a long list scrolls.
+            if model.savedPapers.count <= 4 { rows } else { ScrollView { rows }.frame(height: 134) }
+        }
+    }
+
+    private func savedRow(_ paper: SavedPaper) -> some View {
+        let active = model.currentSavedPaper?.id == paper.id
+        return HStack(spacing: 6) {
+            Button { model.applySavedPaper(paper) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Design.accent)
+                        .opacity(active ? 1 : 0)
+                    Text(paper.name)
+                        .font(.designBody)
+                        .foregroundStyle(active ? Design.accent : Design.textPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if paper.name != paper.summary {
+                        Text(paper.summary)
+                            .font(.designCaption)
+                            .foregroundStyle(Design.textTertiary)
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                    }
+                }
+                .frame(height: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(active ? .isSelected : [])
+            Button { model.confirmDeletingPaper(paper) } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Design.textSecondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L.delete)
+            .accessibilityLabel(L.deletePaper(paper.name))
+        }
+        .padding(.horizontal, 6)
+        .background(RoundedRectangle(cornerRadius: Design.radiusControl)
+            .fill(active ? Design.accentSubtle : .clear))
     }
 }

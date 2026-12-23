@@ -247,6 +247,7 @@ struct PickerField<T: Hashable>: View {
                 Spacer(minLength: 0)
             }
             .padding(.leading, 10)
+            .padding(.trailing, 18)   // long names stop before the chevron
             .frame(height: 28)
             .contentShape(Rectangle())
         }

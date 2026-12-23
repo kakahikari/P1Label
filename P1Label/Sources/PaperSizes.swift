@@ -76,3 +76,60 @@ extension PaperPreset {
         }
     }
 }
+
+// MARK: - Saved papers
+
+/// A paper setup the user named. App-wide, not part of a label file: labels
+/// copy the values, so deleting a saved paper never changes a label.
+struct SavedPaper: Identifiable, Codable, Equatable {
+    /// Also written to `LabelDocument.presetID`, next to the catalog ids.
+    var id = UUID().uuidString
+    var name: String
+    var widthMM: Double
+    var heightMM: Double
+    var isDieCut: Bool
+    var gapLenMM: Double
+    var leftPadDots: Int
+    var marginTopMM: Double
+    var marginBottomMM: Double
+
+    init(name: String, from doc: LabelDocument) {
+        self.name = name
+        widthMM = doc.widthMM; heightMM = doc.heightMM
+        isDieCut = doc.isDieCut; gapLenMM = doc.gapLenMM
+        leftPadDots = doc.leftPadDots
+        marginTopMM = doc.marginTopMM; marginBottomMM = doc.marginBottomMM
+    }
+
+    func apply(to doc: inout LabelDocument) {
+        doc.presetID = id
+        doc.widthMM = widthMM; doc.heightMM = heightMM
+        doc.isDieCut = isDieCut; doc.gapLenMM = gapLenMM
+        doc.leftPadDots = leftPadDots
+        doc.marginTopMM = marginTopMM; doc.marginBottomMM = marginBottomMM
+    }
+
+    /// The label still has exactly these values, i.e. nothing was edited since.
+    func matches(_ doc: LabelDocument) -> Bool {
+        var applied = doc
+        apply(to: &applied)
+        return applied == doc
+    }
+
+    /// Size, as in the catalog names.
+    var summary: String {
+        let size = "\(Int(widthMM))×\(Int(heightMM))"
+        return isDieCut ? L.dieCutSize(size) : L.continuousSize(size)
+    }
+
+    private static let defaultsKey = "P1Label.savedPapers"
+
+    static func load() -> [SavedPaper] {
+        UserDefaults.standard.data(forKey: defaultsKey)
+            .flatMap { try? JSONDecoder().decode([SavedPaper].self, from: $0) } ?? []
+    }
+
+    static func store(_ papers: [SavedPaper]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(papers), forKey: defaultsKey)
+    }
+}

@@ -49,6 +49,8 @@
   `leftPadDots` → 回填该条并置 `hardwareVerified: true`，UI/渲染/拖拽上限自动跟随。
   纸型（`isDieCut`）与间隙（`gapLenMM`）的事实源在 `LabelDocument`、随文档持久化
   （2026-11 审计修复：原先只在 PrintModel，重启丢失会按错误纸型实打）。
+  用户命名保存的纸张是 `SavedPaper`（同文件，存于 UserDefaults `P1Label.savedPapers`，app 级）；
+  文档只复制数值并在 `presetID` 记下 id，数值被改过就不再视为该纸张，删除不影响标签。
 - `tools/*.py` — 打印机硬件工具：`print_test.py` 是 LPAPI 协议的 Python 参考实现
   （`calib_test.py`/`offset_test.py` import 它的 `Printer` 类）；`calib_test.py` +
   `offset_test.py` = `leftPadDots` 真机标定（PaperSizes 适配新纸张流程用）；

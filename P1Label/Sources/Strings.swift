@@ -321,6 +321,42 @@ enum L {
     static var marginTop: String { s("上边距", "上邊距", "Top margin") }
     static var marginBottom: String { s("下边距", "下邊距", "Bottom margin") }
 
+    static var savedPapers: String { s("已保存的纸张", "已儲存的紙張", "Saved papers") }
+    /// Told apart from a built-in size of the same name.
+    static func savedPaperOption(_ name: String) -> String {
+        s("\(name)（已保存）",
+          "\(name)（已儲存）",
+          "\(name) (saved)")
+    }
+    static var saveCurrentPaper: String { s("保存目前设置…", "儲存目前設定…", "Save Current…") }
+    static var noSavedPapers: String {
+        s("把上面的设置取名保存，之后可以直接切换",
+          "把上面的設定取名儲存，之後就能直接切換",
+          "Name and save the settings above to switch back to them later.")
+    }
+    static var savePaperTitle: String { s("保存纸张设置", "儲存紙張設定", "Save Paper") }
+    static func replacePaperTitle(_ name: String) -> String {
+        s("已经有“\(name)”，要取代吗？",
+          "已經有「\(name)」，要取代嗎？",
+          "“\(name)” already exists. Replace it?")
+    }
+    static var replacePaperDetail: String {
+        s("保存的设置会换成目前的设置，已经在使用它的标签不会改变",
+          "儲存的設定會換成目前的設定，已經在使用它的標籤不會改變",
+          "It is updated to the current settings. Labels that already use it do not change.")
+    }
+    static var replace: String { s("取代", "取代", "Replace") }
+    static func deletePaper(_ name: String) -> String {
+        s("删除“\(name)”",
+          "刪除「\(name)」",
+          "Delete “\(name)”")
+    }
+    static var deletePaperDetail: String {
+        s("只会从清单移除，已经在使用它的标签不会改变",
+          "只會從清單移除，已經在使用它的標籤不會改變",
+          "It is only removed from the list. Labels that use it do not change.")
+    }
+
     // MARK: Printer and connection
 
     static var printerAndConnection: String { s("打印机与连接", "標籤機與連線", "Printer & Connection") }
