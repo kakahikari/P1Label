@@ -45,6 +45,12 @@ struct LabelElement: Identifiable, Equatable, Codable {
     var text: String = ""
     var fontSize: CGFloat = 24   // dots (203dpi ≈ 8 dots/mm)
     var bold: Bool = false
+    /// Font family name; nil = system font.
+    var fontFamily: String? = nil
+    /// Extra space between characters, in % of the font size (0 = as designed).
+    var tracking: Int = 0
+    /// Vertical glyph scale in % (100 = as designed); the width is unaffected.
+    var textHeight: Int = 100
     var size: Int = 96           // QR side / barcode height in dots
     var width: Int = 0           // text wrap width in dots; 0 = to paper edge
     /// 图层显隐（设计规格 v2 §5.6）：隐藏元素不参与打印与命中测试。
@@ -52,8 +58,12 @@ struct LabelElement: Identifiable, Equatable, Codable {
     /// 二维码纠错等级 L/M/Q/H（渲染侧参数，不动协议）；nil = 默认 M。
     var errorCorrection: String? = nil
 
+    static let trackingRange = -20...100
+    static let textHeightRange = 50...300
+
     enum CodingKeys: String, CodingKey {
         case id, kind, x, y, text, fontSize, bold, size, width, hidden, errorCorrection
+        case fontFamily, tracking, textHeight
     }
 
     init(kind: Kind, x: Int = 4, y: Int = 4, text: String = "", fontSize: CGFloat = 24,
@@ -73,6 +83,9 @@ struct LabelElement: Identifiable, Equatable, Codable {
         text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
         fontSize = try c.decodeIfPresent(CGFloat.self, forKey: .fontSize) ?? 24
         bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? false
+        fontFamily = try c.decodeIfPresent(String.self, forKey: .fontFamily)
+        tracking = Self.trackingRange.clamp(try c.decodeIfPresent(Int.self, forKey: .tracking) ?? 0)
+        textHeight = Self.textHeightRange.clamp(try c.decodeIfPresent(Int.self, forKey: .textHeight) ?? 100)
         size = try c.decodeIfPresent(Int.self, forKey: .size) ?? 96
         width = try c.decodeIfPresent(Int.self, forKey: .width) ?? 0
         hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
@@ -87,8 +100,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
         case .qr: return size
         case .barcode: return size
         case .text:
-            return LabelRenderer.measureText(text: text, fontSize: fontSize, bold: bold,
-                                             width: wrapWidth(printableWidth: printableWidth)).0
+            return LabelRenderer.measureText(self, width: wrapWidth(printableWidth: printableWidth)).0
         }
     }
 
@@ -98,7 +110,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
         case .barcode: return LabelRenderer.barcodeWidth(text: text, height: size)
         case .text:
             let w = wrapWidth(printableWidth: printableWidth)
-            return min(w, LabelRenderer.measureText(text: text, fontSize: fontSize, bold: bold, width: w).1)
+            return min(w, LabelRenderer.measureText(self, width: w).1)
         }
     }
 
@@ -127,7 +139,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
         case .text:
             let w = wrapWidth(at: xPos, width: width, printableWidth: printableWidth)
             // 框宽贴合墨迹（v1 行为）：换行宽只影响排版，不撑大选区。
-            return min(w, LabelRenderer.measureText(text: text, fontSize: fontSize, bold: bold, width: w).1)
+            return min(w, LabelRenderer.measureText(self, fontSize: fontSize, width: w).1)
         }
     }
 
@@ -136,11 +148,15 @@ struct LabelElement: Identifiable, Equatable, Codable {
         switch kind {
         case .qr, .barcode: return size
         case .text:
-            return LabelRenderer.measureText(text: text, fontSize: fontSize, bold: bold,
+            return LabelRenderer.measureText(self, fontSize: fontSize,
                                              width: wrapWidth(at: xPos, width: width,
                                                               printableWidth: printableWidth)).0
         }
     }
+}
+
+extension ClosedRange {
+    func clamp(_ v: Bound) -> Bound { Swift.min(Swift.max(v, lowerBound), upperBound) }
 }
 
 // MARK: - Label document (paper + elements)
@@ -276,43 +292,98 @@ enum LabelRenderer {
 
     // MARK: Text
 
+    /// Resolved through descriptors (not NSFontManager) because printing renders
+    /// off the main thread. nil = the family is not installed on this Mac.
+    static func familyFont(_ family: String, size: CGFloat, bold: Bool) -> NSFont? {
+        let regular = NSFontDescriptor(fontAttributes: [.family: family])
+        // Many CJK families have a single weight: fall back to it, see attributedText.
+        return (bold ? NSFont(descriptor: regular.withSymbolicTraits(.bold), size: size) : nil)
+            ?? NSFont(descriptor: regular, size: size)
+    }
+
+    static func font(_ el: LabelElement) -> NSFont {
+        el.fontFamily.flatMap { familyFont($0, size: el.fontSize, bold: el.bold) }
+            ?? NSFont.systemFont(ofSize: el.fontSize, weight: el.bold ? .bold : .regular)
+    }
+
+    private static func kern(_ el: LabelElement) -> CGFloat {
+        el.fontSize * CGFloat(el.tracking) / 100
+    }
+
     static func attributedText(_ el: LabelElement) -> NSAttributedString {
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byWordWrapping
-        let font = NSFont.systemFont(ofSize: el.fontSize, weight: el.bold ? .bold : .regular)
-        return NSAttributedString(string: el.text, attributes: [
+        let font = font(el)
+        var attrs: [NSAttributedString.Key: Any] = [
             .font: font, .foregroundColor: NSColor.black, .paragraphStyle: para,
-        ])
+        ]
+        if el.tracking != 0 { attrs[.kern] = kern(el) }
+        // The family has no bold face: thicken the outline instead, so the
+        // bold switch always does something (negative = stroke and fill).
+        if el.bold, !font.fontDescriptor.symbolicTraits.contains(.bold) { attrs[.strokeWidth] = -4 }
+        return NSAttributedString(string: el.text, attributes: attrs)
     }
 
-    /// Measure wrapped text height (and used width) in dots.
-    static func measureText(text: String, fontSize: CGFloat, bold: Bool, width: Int) -> (Int, Int) {
-        guard !text.isEmpty else { return (0, 0) }
-        let key = "\(text)|\(fontSize)|\(bold)|\(width)"
+    private static func cacheKey(_ el: LabelElement, width: Int) -> String {
+        "\(el.text)|\(el.fontSize)|\(el.bold)|\(el.fontFamily ?? "")|\(el.tracking)|\(el.textHeight)|\(width)"
+    }
+
+    /// Measure wrapped text height (and used width) in dots. `fontSize`
+    /// overrides the element's own during live resizes.
+    static func measureText(_ element: LabelElement, fontSize: CGFloat? = nil, width: Int) -> (Int, Int) {
+        guard !element.text.isEmpty else { return (0, 0) }
+        var el = element
+        if let fontSize { el.fontSize = fontSize }
+        let key = cacheKey(el, width: width)
         cacheLock.lock(); defer { cacheLock.unlock() }
         if let hit = textCache[key] { return hit }
-        let el = LabelElement(kind: .text, text: text, fontSize: fontSize, bold: bold, width: width)
         let attr = attributedText(el)
         let framesetter = CTFramesetterCreateWithAttributedString(attr)
+        // CoreText also adds the kern after the last character of a line. Lay
+        // out with that much extra room and leave it out of the box, otherwise
+        // wide spacing pads the box and tight spacing cuts the last character.
+        let kern = kern(el)
         let size = CTFramesetterSuggestFrameSizeWithConstraints(
             framesetter, CFRange(location: 0, length: attr.length), nil,
-            CGSize(width: CGFloat(width), height: .greatestFiniteMagnitude), nil)
-        let result = (max(Int(size.height.rounded(.up)), Int(fontSize)), Int(size.width.rounded(.up)))
+            CGSize(width: max(1, CGFloat(width) + kern), height: .greatestFiniteMagnitude), nil)
+        var height = max(Int(size.height.rounded(.up)), Int(el.fontSize))
+        if el.textHeight != 100 {
+            height = max(1, Int((Double(height * el.textHeight) / 100).rounded(.up)))
+        }
+        let result = (height, Int((size.width - kern).rounded(.up)))
         textCache[key] = result
         trimCaches()
         return result
+    }
+
+    /// Room around the text box, in dots, for glyphs that reach outside their
+    /// metrics (script and display fonts). The system font needs none, which
+    /// also keeps its print raster byte-identical.
+    static func textBleed(_ el: LabelElement) -> Int {
+        el.fontFamily == nil ? 0 : Int((el.fontSize * CGFloat(max(100, el.textHeight)) / 100).rounded(.up))
     }
 
     static func drawText(_ el: LabelElement, in rect: CGRect, ctx: CGContext) {
         guard !el.text.isEmpty else { return }
         let attr = attributedText(el)
         let framesetter = CTFramesetterCreateWithAttributedString(attr)
+        let bleed = CGFloat(textBleed(el))
+        ctx.saveGState()
+        ctx.clip(to: CGRect(x: rect.minX - bleed, y: rect.minY - bleed,
+                            width: rect.width + bleed * 2, height: rect.height + bleed + 2000))
+        // Text height: stretch the drawing upward from the bottom of the box,
+        // so line breaks and widths stay those of the unscaled layout.
+        let stretch = CGFloat(el.textHeight) / 100
+        if stretch != 1 {
+            ctx.translateBy(x: 0, y: rect.minY)
+            ctx.scaleBy(x: 1, y: stretch)
+            ctx.translateBy(x: 0, y: -rect.minY)
+        }
         // grow the frame downward without limit so nothing clips
         let path = CGPath(rect: CGRect(x: rect.minX, y: rect.minY - 2000,
-                                       width: rect.width, height: rect.height + 2000), transform: nil)
+                                       width: max(1, rect.width + kern(el)),
+                                       height: rect.height / stretch + 2000), transform: nil)
         let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: attr.length), path, nil)
-        ctx.saveGState()
-        ctx.clip(to: CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height + 2000))
         CTFrameDraw(frame, ctx)
         ctx.restoreGState()
     }
@@ -322,36 +393,28 @@ enum LabelRenderer {
     /// breaks lines differently for CJK long copy — this replaces it.
     ///
     /// Returns a transparent-backed black-on-clear bitmap of `width`-dot
-    /// wrapped text at `pixelScale` px/dot. `pixelScale` is bucketed by the
-    /// caller so zooming doesn't thrash the cache.
-    static func textPreviewImage(text: String, fontSize: CGFloat, bold: Bool,
-                                 width: Int, pixelScale: CGFloat) -> CGImage? {
-        guard !text.isEmpty, width > 0, pixelScale > 0 else { return nil }
+    /// wrapped text at `pixelScale` px/dot, covering the text box plus
+    /// `textBleed` on every side. `pixelScale` is bucketed by the caller so
+    /// zooming doesn't thrash the cache.
+    static func textPreviewImage(_ el: LabelElement, width: Int, pixelScale: CGFloat) -> CGImage? {
+        guard !el.text.isEmpty, width > 0, pixelScale > 0 else { return nil }
         cacheLock.lock()
-        let key = "\(text)|\(fontSize)|\(bold)|\(width)|\(pixelScale)"
+        let key = "\(cacheKey(el, width: width))|\(pixelScale)"
         if let hit = textPreviewCache[key] { cacheLock.unlock(); return hit }
         cacheLock.unlock()
 
-        let el = LabelElement(kind: .text, text: text, fontSize: fontSize, bold: bold, width: width)
-        let (hDots, wDots) = measureText(text: text, fontSize: fontSize, bold: bold, width: width)
+        let (hDots, measuredW) = measureText(el, width: width)
+        let wDots = min(width, measuredW)   // same box as the print raster
         guard wDots > 0, hDots > 0 else { return nil }
-        let pw = max(1, Int((CGFloat(wDots) * pixelScale).rounded(.up)))
-        let ph = max(1, Int((CGFloat(hDots) * pixelScale).rounded(.up)))
+        let bleed = textBleed(el)
+        let pw = max(1, Int((CGFloat(wDots + bleed * 2) * pixelScale).rounded(.up)))
+        let ph = max(1, Int((CGFloat(hDots + bleed * 2) * pixelScale).rounded(.up)))
         guard let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8,
                                   bytesPerRow: pw * 4, space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
-        // Same layout as drawText: frame width = the measured used width, path
-        // grows 2000 dots past the top so nothing clips. CGBitmapContext is
-        // bottom-left origin — CTFrameDraw needs no flipping here (mirrors the
-        // print raster exactly).
         ctx.scaleBy(x: pixelScale, y: pixelScale)
-        let attr = attributedText(el)
-        let framesetter = CTFramesetterCreateWithAttributedString(attr)
-        let path = CGPath(rect: CGRect(x: 0, y: -2000, width: CGFloat(wDots),
-                                       height: CGFloat(hDots) + 2000), transform: nil)
-        let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: attr.length), path, nil)
-        CTFrameDraw(frame, ctx)
+        drawText(el, in: CGRect(x: bleed, y: bleed, width: wDots, height: hDots), ctx: ctx)
         guard let img = ctx.makeImage() else { return nil }
 
         cacheLock.lock(); textPreviewCache[key] = img; trimCaches(); cacheLock.unlock()

@@ -122,8 +122,7 @@ enum CanvasResize {
         // Does the text actually wrap at its base wrap width? Only then is the
         // wrap width load-bearing for the rendered box / line count.
         let fullInk = base.text.isEmpty ? 0
-            : LabelRenderer.measureText(text: base.text, fontSize: fs0,
-                                        bold: base.bold, width: 100_000).1
+            : LabelRenderer.measureText(base, width: 100_000).1
         let wraps = fullInk > Int(baseWrap)
 
         // Wrap width is scaled with the font. The upper clamp version is used

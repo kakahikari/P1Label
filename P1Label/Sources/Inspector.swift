@@ -167,6 +167,10 @@ struct InspectorPanel: View {
                     .stroke(Design.hairline, lineWidth: 1))
         }
         HStack(spacing: 8) {
+            RowLabel(L.fontFamily, width: labelWidth)
+            FontField(family: bindStyle(id, el, \.fontFamily)).equatable()
+        }
+        HStack(spacing: 8) {
             RowLabel(L.fontSize, width: labelWidth)
             Slider(value: bindFontSize(id, el), in: 12...72).tint(Design.accent)
             valueBox("\(Int(el.fontSize))", width: 44)
@@ -179,9 +183,23 @@ struct InspectorPanel: View {
                 .labelsHidden()
                 .controlSize(.small)
         }
+        percentRow(L.tracking, bindStyle(id, el, \.tracking), range: LabelElement.trackingRange)
+        percentRow(L.textHeight, bindStyle(id, el, \.textHeight), range: LabelElement.textHeightRange)
         HStack(spacing: 8) {
             RowLabel(L.wrapWidth, width: labelWidth)
             PickerField(selection: bindWrapWidth(id, el), options: wrapWidthOptions(el))
+        }
+    }
+
+    /// Slider for coarse steps of 5 (so 0% / 100% are easy to hit) plus a
+    /// field for exact values.
+    private func percentRow(_ label: String, _ value: Binding<Int>, range: ClosedRange<Int>) -> some View {
+        HStack(spacing: 8) {
+            RowLabel(label, width: labelWidth)
+            Slider(value: Binding(get: { Double(value.wrappedValue) },
+                                  set: { value.wrappedValue = Int(($0 / 5).rounded()) * 5 }),
+                   in: Double(range.lowerBound)...Double(range.upperBound)).tint(Design.accent)
+            PercentField(value: value, range: range).frame(width: 56)
         }
     }
 
@@ -392,6 +410,14 @@ struct InspectorPanel: View {
         Binding(
             get: { model.element(id)?.text ?? el.text },
             set: { newText in model.editText(id) { $0.text = newText } }
+        )
+    }
+
+    private func bindStyle<V>(_ id: UUID, _ el: LabelElement,
+                              _ key: WritableKeyPath<LabelElement, V>) -> Binding<V> {
+        Binding(
+            get: { model.element(id)?[keyPath: key] ?? el[keyPath: key] },
+            set: { newValue in model.editText(id) { $0[keyPath: key] = newValue } }
         )
     }
 

@@ -209,6 +209,102 @@ private func testL10n() {
     checkEqual(L10n.resolve(.zhHant), .zhHant, "explicit setting ignores the system")
 }
 
+// MARK: - Text style tests
+
+private func inkDots(_ el: LabelElement) -> [(x: Int, y: Int)] {
+    var doc = LabelDocument()
+    doc.elements = [el]
+    let (px, w, _) = LabelRenderer.renderGray(doc)
+    return px.indices.filter { px[$0] < 128 }.map { ($0 % w, $0 / w) }
+}
+
+private func testTextStyle() {
+    let base = LabelElement(kind: .text, x: 40, y: 60, text: "標籤 ABC", fontSize: 30)
+    let w0 = base.dotsWidth(), h0 = base.dotsHeight()
+
+    // Font family
+    var el = base
+    el.fontFamily = "Courier"
+    check(inkDots(el).map(\.x) != inkDots(base).map(\.x), "font family changes the print")
+    el.fontFamily = "No Such Font"
+    checkEqual(inkDots(el).map(\.x), inkDots(base).map(\.x), "missing font falls back to the system font")
+    el.fontFamily = "Zapfino"   // no bold face: the switch still has to thicken it
+    let thin = inkDots(el).count
+    el.bold = true
+    check(inkDots(el).count > thin, "bold works for single-weight families")
+
+    // Tracking: 6 characters, 5 gaps; the box follows without trailing space.
+    for t in [-20, 50, 80] {
+        el = base
+        el.tracking = t
+        let expected = w0 + 5 * 30 * t / 100
+        check(abs(el.dotsWidth() - expected) <= 1, "tracking \(t)% width (got \(el.dotsWidth()), want \(expected))")
+        checkEqual(el.dotsHeight(), h0, "tracking \(t)% keeps one line")
+        checkEqual(Set(inkDots(el).map(\.y)), Set(inkDots(base).map(\.y)), "tracking \(t)% keeps glyph height")
+        let right = inkDots(el).map(\.x).max() ?? 0
+        let slack = 40 + w0 - (inkDots(base).map(\.x).max() ?? 0)
+        check(abs(40 + el.dotsWidth() - right - slack) <= 1, "tracking \(t)% does not cut the last character")
+    }
+
+    // Text height: twice as tall, exactly as wide, box top stays at y.
+    el = base
+    el.textHeight = 200
+    checkEqual(el.dotsWidth(), w0, "text height keeps the width")
+    checkEqual(el.dotsHeight(), h0 * 2, "text height scales the box")
+    let a = inkDots(base), b = inkDots(el)
+    let (aTop, aBottom) = (a.map(\.y).min()! - 60, a.map(\.y).max()! - 60)
+    let (bTop, bBottom) = (b.map(\.y).min()! - 60, b.map(\.y).max()! - 60)
+    check(abs(bTop - aTop * 2) <= 2 && abs(bBottom - aBottom * 2) <= 2, "ink is stretched from the box top")
+    check(abs(a.map(\.x).max()! - b.map(\.x).max()!) <= 1, "ink width unchanged")
+
+    // Preview = print, including wrapping and glyphs reaching outside the box.
+    for family in [nil, "Courier", "Zapfino", "Songti TC"] as [String?] {
+        for (tracking, height, wrap) in [(0, 100, 0), (-20, 100, 90), (40, 100, 90), (40, 250, 90), (0, 60, 0)] {
+            el = base
+            el.text = "標籤機 fox jump"
+            el.fontFamily = family; el.tracking = tracking; el.textHeight = height; el.width = wrap
+            el.fontSize = 20
+            guard let img = LabelRenderer.textPreviewImage(el, width: el.wrapWidth(printableWidth: 304), pixelScale: 1)
+            else { check(false, "preview renders"); continue }
+            var doc = LabelDocument()
+            let (cw, ch) = LabelRenderer.contentSize(doc)
+            let ctx = CGContext(data: nil, width: cw, height: ch, bitsPerComponent: 8, bytesPerRow: cw,
+                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+            ctx.setFillColor(gray: 1, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: cw, height: ch))
+            let bleed = LabelRenderer.textBleed(el)
+            ctx.draw(img, in: CGRect(x: el.x - bleed, y: ch - (el.y - bleed) - img.height,
+                                     width: img.width, height: img.height))
+            doc.elements = [el]
+            let printed = LabelRenderer.renderGray(doc).pixels
+            let shown = ctx.data!.assumingMemoryBound(to: UInt8.self)
+            let ink = printed.filter { $0 < 128 }.count
+            let diff = printed.indices.filter { (printed[$0] < 128) != (shown[$0] < 128) }.count
+            check(ink > 0 && diff * 50 <= ink,
+                  "preview matches print: \(family ?? "system") \(tracking)% \(height)% (\(diff) of \(ink) dots differ)")
+        }
+    }
+
+    // Archive round-trip, older archives, out-of-range values.
+    el.fontFamily = "Songti TC"; el.tracking = 35; el.textHeight = 150
+    let data = try! JSONEncoder().encode(el)
+    checkEqual(try? JSONDecoder().decode(LabelElement.self, from: data), el, "text style round-trips")
+    func decode(_ json: String) -> LabelElement? {
+        try? JSONDecoder().decode(LabelElement.self, from: Data(json.utf8))
+    }
+    let legacy = decode(#"{"kind":"text","text":"a"}"#)
+    check(legacy?.fontFamily == nil && legacy?.tracking == 0 && legacy?.textHeight == 100, "legacy text keeps its look")
+    checkEqual(decode(#"{"kind":"text","textHeight":0}"#)?.textHeight, 50, "text height clamped on load")
+
+    // Corner resize still tracks the pointer with every setting active.
+    let r = CanvasResize.preview(base: el, translation: CGSize(width: 20, height: 0), scale: 2,
+                                 printableWidth: 304, paperHeight: 240)
+    if let r {
+        let w = el.displayWidth(fontSize: r.fontSize, size: 0, x: el.x, width: r.wrapWidth, printableWidth: 304)
+        check(abs(w - (el.dotsWidth() + 10)) <= 2 || r.limited, "resize tracks styled text")
+    } else { check(false, "styled resize preview non-nil") }
+}
+
 @main
 struct P1LabelUnitTests {
     static func main() {
@@ -217,6 +313,7 @@ struct P1LabelUnitTests {
         testPaperAndRenderer()
         testCanvasResize()
         testL10n()
+        testTextStyle()
 
         print("P1Label unit tests: \(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)

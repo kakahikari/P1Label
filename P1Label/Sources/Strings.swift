@@ -80,6 +80,17 @@ enum L {
           "Properties · \(kind)")
     }
     static var content: String { s("内容", "內容", "Content") }
+    static var fontFamily: String { s("字体", "字體", "Font") }
+    static var systemFont: String { s("系统字体", "系統字體", "System Font") }
+    static var chineseFonts: String { s("中文字体", "中文字體", "Chinese Fonts") }
+    static var otherFonts: String { s("其他字体", "其他字體", "Other Fonts") }
+    static func fontNotInstalled(_ name: String) -> String {
+        s("\(name)（未安装）",
+          "\(name)（未安裝）",
+          "\(name) (not installed)")
+    }
+    static var tracking: String { s("字距", "字距", "Spacing") }
+    static var textHeight: String { s("文字高", "文字高", "Height") }
     static var fontSize: String { s("字号", "字級", "Size") }
     static var bold: String { s("粗体", "粗體", "Bold") }
     static var wrapWidth: String { s("换行宽", "換行寬", "Wrap at") }

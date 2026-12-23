@@ -854,7 +854,7 @@ struct LabelCanvas: View {
                 model.endInlineEdit(commit: inlineDraft)
             })
             .textFieldStyle(.plain)
-            .font(.system(size: min(el.fontSize * s, 96), weight: el.bold ? .bold : .regular))
+            .font(inlineFont(el, s: s))
             .foregroundStyle(.black)
             .focused($inlineFocus)
             .frame(width: max(rect.width, 60), height: max(rect.height, 24))
@@ -867,6 +867,12 @@ struct LabelCanvas: View {
                 }
             }
         }
+    }
+
+    private func inlineFont(_ el: LabelElement, s: CGFloat) -> Font {
+        var scaled = el
+        scaled.fontSize = min(el.fontSize * s, 96)
+        return Font(LabelRenderer.font(scaled))
     }
 
     // MARK: - Snap toggle (§6.6)
@@ -961,11 +967,12 @@ private struct ElementsCanvas: View, Equatable {
             // 断行与打印光栅一致（§6.5）。像素密度按 0.25 档取整避免缩放缓存抖动。
             let bucket = max(0.25, (s * 4).rounded() / 4)
             let wrapW = el.wrapWidth(at: x, width: width, printableWidth: printableWidth)
-            if let img = LabelRenderer.textPreviewImage(text: el.text, fontSize: fontSize,
-                                                        bold: el.bold, width: wrapW,
-                                                        pixelScale: bucket) {
+            var live = el
+            live.fontSize = fontSize   // may differ from the document mid-resize
+            if let img = LabelRenderer.textPreviewImage(live, width: wrapW, pixelScale: bucket) {
+                let bleed = CGFloat(LabelRenderer.textBleed(live)) * s
                 ctx.draw(Image(img, scale: bucket, orientation: .up, label: Text(L.text)),
-                         in: rect)
+                         in: rect.insetBy(dx: -bleed, dy: -bleed))
             }
         case .qr:
             if let cg = LabelRenderer.qrImage(text: el.text, size: size, pixelScale: 4,
