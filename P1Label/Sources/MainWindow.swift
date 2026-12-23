@@ -17,8 +17,8 @@
 // You should have received a copy of the GNU General Public License along
 // with this program. If not, see <https://www.gnu.org/licenses/>.
 //
-// Main window UI, restyled after the v2 design spec (docs/design-spec-v2.md)
-// and the ardot mockups (docs/mockups). Layout: 48pt title row + 44pt toolbar
+// Main window UI, restyled after the v2 design spec (docs/design-spec-v2.md).
+// Layout: 48pt title row + 44pt toolbar
 // row on top, canvas area on the left, 280pt (240–340) property inspector on
 // the right, 32pt status bar at the bottom. Device/paper configuration moved
 // into popovers; system traffic lights are restored (v1's custom lights and

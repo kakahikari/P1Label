@@ -155,7 +155,7 @@ struct RowLabel: View {
 //
 // Carried over from v1 (design-verified): value text + stacked chevrons inside
 // a bordered field. The spec's alternative (native Stepper + TextField) renders
-// the +/- buttons outside the field and does not match the mockups.
+// the +/- buttons outside the field and does not match the design.
 
 struct StepperField: View {
     @Binding var value: Double
