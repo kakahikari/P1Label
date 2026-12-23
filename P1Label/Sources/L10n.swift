@@ -45,7 +45,7 @@ enum LanguageSetting: String, CaseIterable, Identifiable {
         case .system: return L.followSystem
         case .en: return "English"
         case .zhHans: return "简体中文"
-        case .zhHant: return "繁體中文"
+        case .zhHant: return "正體中文"
         }
     }
 }
