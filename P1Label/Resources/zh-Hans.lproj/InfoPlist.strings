@@ -1,0 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+"CFBundleName" = "P1标签打印";
+"CFBundleDisplayName" = "P1标签打印";
+"NSBluetoothAlwaysUsageDescription" = "连接蓝牙标签打印机进行无线打印";

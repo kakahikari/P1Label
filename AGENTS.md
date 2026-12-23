@@ -23,6 +23,10 @@
   280(240–340)pt 检查器 + 32pt 状态条；设备/纸张配置在 308pt popover 卡片。
   系统红绿灯 + `WindowDragStrip`（仅顶栏转发 performDrag，勿开
   `isMovableByWindowBackground`——会劫持画布拖拽）。
+- `P1Label/Sources/Strings.swift` + `L10n.swift` — 三语界面文案。新增界面文字一律在
+  `Strings.swift` 加一条（简体、繁体、英文缺一不可编译），视图里只写 `L.xxx`。
+  不要把 `L.xxx` 缓存进存储属性，也不要拿显示文字做逻辑判断（状态用 `DeviceStatus`）。
+  切换语言时不要写 `AppleLanguages`：它会改变 CoreText 的中文回退字体，打印字形随之变化。
 - `P1Label/Sources/LPAPI.swift` — 打印协议编码（逆向自 Detong lpapi-ble-uni SDK）。
 - `P1Label/Sources/P1USB.swift` — libusb 传输。`sendPage` 的盲发节奏是对硬件验证过的设计，勿改。
 - `P1Label/Sources/P1BLE.swift` — CoreBluetooth 蓝牙传输（2026-11 真机验证通过），与 P1USB

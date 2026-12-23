@@ -30,7 +30,8 @@ struct InspectorPanel: View {
     @Binding var scale: CGFloat
     @State private var layersExpanded = true
 
-    private let labelWidth: CGFloat = 36
+    /// English row labels need a little more room than the CJK ones.
+    private var labelWidth: CGFloat { L10n.current == .en ? 52 : 36 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -63,13 +64,13 @@ struct InspectorPanel: View {
     @ViewBuilder
     private var documentSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("文档")
+            Text(L.document)
                 .font(.designTitle)
                 .foregroundStyle(Design.textPrimary)
-            summaryRow("纸张", value: paperDescription)
-            summaryRow("元素数", value: "\(visibleCount) 个元素")
+            summaryRow(L.paper, value: paperDescription)
+            summaryRow(L.elements, value: L.elementCount(visibleCount))
             HStack(spacing: 8) {
-                RowLabel("网格", width: labelWidth)
+                RowLabel(L.grid, width: labelWidth)
                 Toggle("", isOn: $model.showGrid)
                     .toggleStyle(.switch)
                     .tint(Design.accent)
@@ -77,11 +78,11 @@ struct InspectorPanel: View {
                     .controlSize(.small)
             }
             HStack(spacing: 8) {
-                RowLabel("缩放", width: labelWidth)
+                RowLabel(L.zoom, width: labelWidth)
                 Button {
                     model.requestFit()
                 } label: {
-                    Text("适应窗口")
+                    Text(L.fitWindow)
                         .font(.designCaption)
                         .foregroundStyle(Design.textSecondary)
                         .padding(.horizontal, 10)
@@ -94,13 +95,13 @@ struct InspectorPanel: View {
             Divider().overlay(Design.hairline).padding(.vertical, 2)
             // 打印参数（份数/浓度）：与打印按钮同侧（§2.1 动线说明）。
             HStack(spacing: 8) {
-                RowLabel("份数", width: labelWidth)
+                RowLabel(L.copies, width: labelWidth)
                 StepperField(value: Binding(get: { Double(model.copies) },
                                             set: { model.copies = Int($0.rounded()) }),
                              range: 1...50, step: 1, format: { String(format: "%.0f", $0) })
             }
             HStack(spacing: 8) {
-                RowLabel("浓度", width: labelWidth)
+                RowLabel(L.density, width: labelWidth)
                 Slider(value: Binding(get: { Double(model.darkLevel) },
                                       set: { model.darkLevel = Int($0.rounded()) }),
                        in: 1...16)
@@ -112,7 +113,7 @@ struct InspectorPanel: View {
 
     private var paperDescription: String {
         model.doc.isDieCut
-            ? "\(model.paperSummary) · 间隙 \(String(format: "%.1f", model.doc.gapLenMM)) mm"
+            ? "\(model.paperSummary) · \(L.gapSummary(String(format: "%.1f", model.doc.gapLenMM)))"
             : model.paperSummary
     }
 
@@ -136,7 +137,7 @@ struct InspectorPanel: View {
     private var elementSection: some View {
         if let id = model.selectedElementID, let el = model.element(id) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("元素属性 · \(el.kind.label)")
+                Text(L.elementProperties(el.kind.label))
                     .font(.designTitle)
                     .foregroundStyle(Design.textPrimary)
                 switch el.kind {
@@ -157,7 +158,7 @@ struct InspectorPanel: View {
     @ViewBuilder
     private func textFields(_ id: UUID, _ el: LabelElement) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("内容").font(.designCaption).foregroundStyle(Design.textSecondary)
+            Text(L.content).font(.designCaption).foregroundStyle(Design.textSecondary)
             TextEditor(text: bindText(id, el))
                 .font(.designBody)
                 .foregroundStyle(Design.textPrimary)
@@ -166,12 +167,12 @@ struct InspectorPanel: View {
                     .stroke(Design.hairline, lineWidth: 1))
         }
         HStack(spacing: 8) {
-            RowLabel("字号", width: labelWidth)
+            RowLabel(L.fontSize, width: labelWidth)
             Slider(value: bindFontSize(id, el), in: 12...72).tint(Design.accent)
             valueBox("\(Int(el.fontSize))", width: 44)
         }
         HStack(spacing: 8) {
-            RowLabel("粗体", width: labelWidth)
+            RowLabel(L.bold, width: labelWidth)
             Toggle("", isOn: bindBold(id, el))
                 .toggleStyle(.switch)
                 .tint(Design.accent)
@@ -179,7 +180,7 @@ struct InspectorPanel: View {
                 .controlSize(.small)
         }
         HStack(spacing: 8) {
-            RowLabel("换行宽", width: labelWidth)
+            RowLabel(L.wrapWidth, width: labelWidth)
             PickerField(selection: bindWrapWidth(id, el), options: wrapWidthOptions(el))
         }
     }
@@ -187,8 +188,8 @@ struct InspectorPanel: View {
     @ViewBuilder
     private func qrFields(_ id: UUID, _ el: LabelElement) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("内容").font(.designCaption).foregroundStyle(Design.textSecondary)
-            TextField("二维码内容", text: bindText(id, el))
+            Text(L.content).font(.designCaption).foregroundStyle(Design.textSecondary)
+            TextField(L.qrPlaceholder, text: bindText(id, el))
                 .textFieldStyle(.plain)
                 .font(.designBody)
                 .foregroundStyle(Design.textPrimary)
@@ -197,14 +198,14 @@ struct InspectorPanel: View {
                 .fieldFrame()
         }
         HStack(spacing: 8) {
-            RowLabel("尺寸", width: labelWidth)
+            RowLabel(L.size, width: labelWidth)
             Slider(value: bindSize(id, el, range: 24...160), in: 24...160).tint(Design.accent)
             valueBox("\(el.size)", width: 44)
         }
         HStack(spacing: 8) {
-            RowLabel("纠错", width: labelWidth)
+            RowLabel(L.errorCorrection, width: labelWidth)
             PickerField(selection: bindErrorCorrection(id, el),
-                        options: [("M（默认）", Optional<String>.none),
+                        options: [(L.errorCorrectionDefault, Optional<String>.none),
                                   ("L", "L"), ("M", "M"), ("Q", "Q"), ("H", "H")])
         }
     }
@@ -212,8 +213,8 @@ struct InspectorPanel: View {
     @ViewBuilder
     private func barcodeFields(_ id: UUID, _ el: LabelElement) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("内容").font(.designCaption).foregroundStyle(Design.textSecondary)
-            TextField("条码内容(字母/数字)", text: bindText(id, el))
+            Text(L.content).font(.designCaption).foregroundStyle(Design.textSecondary)
+            TextField(L.barcodePlaceholder, text: bindText(id, el))
                 .textFieldStyle(.plain)
                 .font(.designBody)
                 .foregroundStyle(Design.textPrimary)
@@ -222,18 +223,18 @@ struct InspectorPanel: View {
                 .fieldFrame()
         }
         HStack(spacing: 8) {
-            RowLabel("高度", width: labelWidth)
+            RowLabel(L.height, width: labelWidth)
             Slider(value: bindSize(id, el, range: 24...160), in: 24...160).tint(Design.accent)
             valueBox("\(el.size)", width: 44)
         }
         // 条码宽度由内容推算，不可手调（§6.5）。
-        summaryRow("宽度", value: "自动")
+        summaryRow(L.width, value: L.auto)
     }
 
     @ViewBuilder
     private func positionRow(_ id: UUID, _ el: LabelElement) -> some View {
         HStack(spacing: 8) {
-            RowLabel("位置", width: labelWidth)
+            RowLabel(L.position, width: labelWidth)
             PositionField(prefix: "X", value: bindPosition(id, el, axis: \.x))
                 .frame(width: 72)
             PositionField(prefix: "Y", value: bindPosition(id, el, axis: \.y))
@@ -244,7 +245,7 @@ struct InspectorPanel: View {
     @ViewBuilder
     private var alignRow: some View {
         HStack(spacing: 8) {
-            RowLabel("对齐", width: labelWidth)
+            RowLabel(L.align, width: labelWidth)
             alignButtons
         }
     }
@@ -253,12 +254,12 @@ struct InspectorPanel: View {
     @ViewBuilder
     private var alignButtons: some View {
         HStack(spacing: 4) {
-            miniIconButton("align.horizontal.left", "左对齐") { model.alignSelection(.left) }
-            miniIconButton("align.horizontal.center", "水平居中") { model.alignSelection(.hCenter) }
-            miniIconButton("align.horizontal.right", "右对齐") { model.alignSelection(.right) }
-            miniIconButton("align.vertical.top", "顶对齐") { model.alignSelection(.top) }
-            miniIconButton("align.vertical.center", "垂直居中") { model.alignSelection(.vCenter) }
-            miniIconButton("align.vertical.bottom", "底对齐") { model.alignSelection(.bottom) }
+            miniIconButton("align.horizontal.left", L.alignLeft) { model.alignSelection(.left) }
+            miniIconButton("align.horizontal.center", L.alignCenterH) { model.alignSelection(.hCenter) }
+            miniIconButton("align.horizontal.right", L.alignRight) { model.alignSelection(.right) }
+            miniIconButton("align.vertical.top", L.alignTop) { model.alignSelection(.top) }
+            miniIconButton("align.vertical.center", L.alignCenterV) { model.alignSelection(.vCenter) }
+            miniIconButton("align.vertical.bottom", L.alignBottom) { model.alignSelection(.bottom) }
         }
     }
 
@@ -291,17 +292,17 @@ struct InspectorPanel: View {
     @ViewBuilder
     private var multiSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("已选中 \(model.selectedIDs.count) 个元素")
+            Text(L.selectedCount(model.selectedIDs.count))
                 .font(.designTitle)
                 .foregroundStyle(Design.textPrimary)
             alignRow
             if model.selectedIDs.count >= 3 {
                 HStack(spacing: 8) {
-                    RowLabel("分布", width: labelWidth)
-                    miniIconButton("arrow.left.and.right", "水平等距") {
+                    RowLabel(L.distribute, width: labelWidth)
+                    miniIconButton("arrow.left.and.right", L.distributeH) {
                         model.distributeSelection(horizontal: true)
                     }
-                    miniIconButton("arrow.up.and.down", "垂直等距") {
+                    miniIconButton("arrow.up.and.down", L.distributeV) {
                         model.distributeSelection(horizontal: false)
                     }
                 }
@@ -309,7 +310,7 @@ struct InspectorPanel: View {
             Button {
                 model.deleteSelection()
             } label: {
-                Label("删除所选", systemImage: "trash")
+                Label(L.deleteSelected, systemImage: "trash")
                     .font(.designBody)
                     .foregroundStyle(Design.stateError)
                     .frame(maxWidth: .infinity)
@@ -346,7 +347,7 @@ struct InspectorPanel: View {
                          })
             }
         } label: {
-            Text("图层")
+            Text(L.layers)
                 .font(.designTitle)
                 .foregroundStyle(Design.textPrimary)
         }
@@ -371,7 +372,7 @@ struct InspectorPanel: View {
                     Image(systemName: "printer")
                         .font(.system(size: 12, weight: .medium))
                 }
-                Text(model.printing ? "发送中…" : "打印")
+                Text(model.printing ? L.sending : L.print)
                     .font(.designTitle)
             }
             .foregroundStyle(.white)
@@ -416,7 +417,7 @@ struct InspectorPanel: View {
     }
 
     private func wrapWidthOptions(_ el: LabelElement) -> [(label: String, value: Int)] {
-        var options: [(label: String, value: Int)] = [("自动", 0)]
+        var options: [(label: String, value: Int)] = [(L.auto, 0)]
         for w in stride(from: 40, through: 304, by: 8) {
             options.append(("\(w)", w))
         }
@@ -468,9 +469,9 @@ private struct LayerRow: View {
         switch el.kind {
         case .text:
             let t = el.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return t.isEmpty ? "未命名" : String(t.prefix(8))
-        case .qr: return el.text.isEmpty ? "二维码" : String(el.text.prefix(8))
-        case .barcode: return el.text.isEmpty ? "条码" : String(el.text.prefix(8))
+            return t.isEmpty ? L.untitled : String(t.prefix(8))
+        case .qr: return el.text.isEmpty ? L.qrCode : String(el.text.prefix(8))
+        case .barcode: return el.text.isEmpty ? L.barcode : String(el.text.prefix(8))
         }
     }
 
@@ -493,7 +494,7 @@ private struct LayerRow: View {
                 .foregroundStyle(textColor)
                 .lineLimit(1)
             if el.hidden {
-                Text("已隐藏")
+                Text(L.hidden)
                     .font(.designCaption)
                     .foregroundStyle(Design.textTertiary)
             }
@@ -506,7 +507,7 @@ private struct LayerRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(el.hidden ? "显示" : "隐藏")
+            .help(el.hidden ? L.show : L.hide)
         }
         .padding(.horizontal, 8)
         .frame(height: 32)

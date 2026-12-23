@@ -31,9 +31,9 @@ struct LabelElement: Identifiable, Equatable, Codable {
         case text, qr, barcode
         var label: String {
             switch self {
-            case .text: return "文字"
-            case .qr: return "二维码"
-            case .barcode: return "条码"
+            case .text: return L.text
+            case .qr: return L.qrCode
+            case .barcode: return L.barcode
             }
         }
     }

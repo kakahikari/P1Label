@@ -32,7 +32,6 @@ import Foundation
 
 struct PaperPreset: Identifiable, Equatable {
     let id: String
-    let name: String
     let widthMM: Double
     let heightMM: Double
     let isDieCut: Bool
@@ -41,6 +40,12 @@ struct PaperPreset: Identifiable, Equatable {
     let leftPadDots: Int
     /// True only after a real print on this paper matched the preview.
     let hardwareVerified: Bool
+
+    /// Picker title in the current interface language.
+    var name: String {
+        let size = "\(Int(widthMM))×\(Int(heightMM))"
+        return isDieCut ? L.dieCutSize(size) : L.continuousSize(size)
+    }
 }
 
 extension PaperPreset {
@@ -52,8 +57,7 @@ extension PaperPreset {
     /// size, add an entry, calibrate leftPadDots on real hardware, then flip
     /// hardwareVerified to true.
     static let all: [PaperPreset] = [
-        PaperPreset(id: "40x30", name: "40×30 模切",
-                    widthMM: 40, heightMM: 30, isDieCut: true, gapLenMM: 3,
+        PaperPreset(id: "40x30", widthMM: 40, heightMM: 30, isDieCut: true, gapLenMM: 3,
                     leftPadDots: 68, hardwareVerified: true),
     ]
 

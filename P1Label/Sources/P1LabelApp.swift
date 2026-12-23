@@ -44,28 +44,33 @@ struct P1LabelApp: App {
             // a text field has focus, so copying out of inspector fields keeps
             // working (AppKit menus fire before the responder chain).
             CommandGroup(replacing: .undoRedo) {
-                Button("撤销") { model.editCommand(.undo) }
+                Button(L.undo) { model.editCommand(.undo) }
                     .keyboardShortcut("z", modifiers: .command)
-                Button("重做") { model.editCommand(.redo) }
+                Button(L.redo) { model.editCommand(.redo) }
                     .keyboardShortcut("z", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .pasteboard) {
-                Button("复制") { model.editCommand(.copy) }
+                Button(L.copy) { model.editCommand(.copy) }
                     .keyboardShortcut("c", modifiers: .command)
-                Button("粘贴") { model.editCommand(.paste) }
+                Button(L.paste) { model.editCommand(.paste) }
                     .keyboardShortcut("v", modifiers: .command)
-                Button("复制一份") { model.editCommand(.duplicate) }
+                Button(L.duplicate) { model.editCommand(.duplicate) }
                     .keyboardShortcut("d", modifiers: .command)
-                Button("全选") { model.editCommand(.selectAll) }
+                Button(L.selectAll) { model.editCommand(.selectAll) }
                     .keyboardShortcut("a", modifiers: .command)
             }
-            CommandMenu("视图") {
-                Button("放大") { model.zoomCommand = .zoomIn }
+            // Into the system View menu: a CommandMenu of our own would show up
+            // next to it as a second menu with the same name.
+            CommandGroup(before: .toolbar) {
+                Button(L.zoomIn) { model.zoomCommand = .zoomIn }
                     .keyboardShortcut("=", modifiers: .command)
-                Button("缩小") { model.zoomCommand = .zoomOut }
+                Button(L.zoomOut) { model.zoomCommand = .zoomOut }
                     .keyboardShortcut("-", modifiers: .command)
-                Button("适应窗口") { model.requestFit() }
+                Button(L.fitWindow) { model.requestFit() }
                     .keyboardShortcut("0", modifiers: .command)
+            }
+            CommandMenu(L.language) {
+                LanguagePicker(model: model)
             }
         }
     }
@@ -75,13 +80,81 @@ struct P1LabelApp: App {
 
 enum TransportMode: String {
     case usb = "USB"
-    case ble = "蓝牙"
+    case ble = "蓝牙"   // persisted value — keep as is; shown text is `label`
+
+    var label: String { self == .usb ? "USB" : L.bluetooth }
+}
+
+/// What the device/print status line says. Kept as a case rather than as text
+/// so it follows a language change and callers never compare display strings.
+enum DeviceStatus {
+    case notConnected
+    case connecting(TransportMode)
+    case connected
+    case switching
+    case scanning
+    case bluetoothDropped
+    case multipleFound
+    case noPrinterFound
+    case noDeviceFound
+    case choosePrinter
+    case connectFailed(Error)
+    case sending
+    case sent(Int)
+    case printFailed(Error)
+
+    var text: String {
+        switch self {
+        case .notConnected: return L.notConnected
+        case .connecting(let mode): return mode == .ble ? L.connectingBluetooth : L.connecting
+        case .connected: return L.connected
+        case .switching: return L.switching
+        case .scanning: return L.scanningBluetooth
+        case .bluetoothDropped: return L.bluetoothDropped
+        case .multipleFound: return L.multiplePrintersFound
+        case .noPrinterFound: return L.noBluetoothPrinter
+        case .noDeviceFound: return L.noBluetoothDevice
+        case .choosePrinter: return L.chooseAPrinter
+        case .connectFailed(let error): return L.connectFailedDetail(String(describing: error))
+        case .sending: return L.sending
+        case .sent(let n): return L.sent(n)
+        case .printFailed(let error): return L.printFailedDetail(String(describing: error))
+        }
+    }
+
+    /// Connection attempts that ended without a usable printer.
+    var isConnectError: Bool {
+        switch self {
+        case .connectFailed, .noPrinterFound, .noDeviceFound, .multipleFound: return true
+        default: return false
+        }
+    }
+}
+
+/// Printer facts read when the connection opens.
+struct DeviceInfo {
+    let dpi: Int
+    let widthDots: Int
+    let firmware: String
+
+    var text: String {
+        L.deviceInfo(dpi, widthDots) + (firmware.isEmpty ? "" : " · \(L.firmware(firmware))")
+    }
 }
 
 /// Bottom-bar print result summary; the view fades it out after 5 s.
-struct PrintResult: Equatable {
-    let text: String
-    let ok: Bool
+enum PrintResult: Equatable {
+    case sent(Int)
+    case failed
+
+    var ok: Bool { self != .failed }
+
+    var text: String {
+        switch self {
+        case .sent(let n): return L.sent(n)
+        case .failed: return L.printFailed
+        }
+    }
 }
 
 @MainActor
@@ -93,15 +166,20 @@ final class PrintModel: ObservableObject {
     @Published var selectedIDs: Set<UUID> = []
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
+    /// Interface language. Every view observes this model, so changing it
+    /// re-renders the whole window and the menu bar.
+    @Published var language = L10n.savedSetting {
+        didSet { L10n.apply(language) }
+    }
     @Published var copies = 1
     @Published var darkLevel = 8             // 1..16
-    @Published var status = "未连接"
+    @Published var status: DeviceStatus = .notConnected
     @Published var connected = false
     @Published var connecting = false
-    @Published var deviceSummary = ""
+    @Published var deviceInfo: DeviceInfo?
     @Published var printing = false
     @Published var progress: Double = 0
-    @Published var pageText = ""             // "第 n/N 页" while printing
+    @Published var pageProgress: (page: Int, total: Int)?   // while printing
     @Published var printResult: PrintResult?
     @Published var mode: TransportMode
     @Published var bleDevices: [P1BLE.DeviceInfo] = []
@@ -168,8 +246,8 @@ final class PrintModel: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, self.connected else { return }
                 self.connected = false
-                self.status = "蓝牙连接已断开"
-                self.deviceSummary = ""
+                self.status = .bluetoothDropped
+                self.deviceInfo = nil
             }
         }
     }
@@ -335,9 +413,9 @@ final class PrintModel: ObservableObject {
         let el: LabelElement
         switch kind {
         case .text:
-            el = LabelElement(kind: .text, text: "新文字", fontSize: 24)
+            el = LabelElement(kind: .text, text: L.newText, fontSize: 24)
         case .qr:
-            el = LabelElement(kind: .qr, text: "内容", size: 80)
+            el = LabelElement(kind: .qr, text: L.newQRContent, size: 80)
         case .barcode:
             el = LabelElement(kind: .barcode, text: "12345678", size: 48)
         }
@@ -745,8 +823,7 @@ final class PrintModel: ObservableObject {
         // GATT state on BLE).
         guard !connecting, !connected else { return }
         connecting = true
-        let isBLE = mode == .ble
-        status = isBLE ? "蓝牙连接中…" : "连接中…"
+        status = .connecting(mode)
         Task.detached { [weak self] in
             guard let self else { return }
             do {
@@ -760,13 +837,13 @@ final class PrintModel: ObservableObject {
                 } else {
                     try transport.open()
                 }
-                let summary = "P1 · DPI \(transport.dpi) · 宽 \(transport.printerWidth)点"
-                    + (transport.softwareVersion.isEmpty ? "" : " · 固件 \(transport.softwareVersion)")
+                let info = DeviceInfo(dpi: transport.dpi, widthDots: transport.printerWidth,
+                                      firmware: transport.softwareVersion)
                 await MainActor.run {
                     self.connected = true
                     self.connecting = false
-                    self.status = "已连接"
-                    self.deviceSummary = summary
+                    self.status = .connected
+                    self.deviceInfo = info
                 }
             } catch {
                 await MainActor.run {
@@ -782,12 +859,12 @@ final class PrintModel: ObservableObject {
         switch error {
         case BLEError.ambiguous(let devs):
             bleDevices = devs
-            status = "发现多台打印机，请选择"
+            status = .multipleFound
         case BLEError.notFound:
-            status = "未发现蓝牙打印机"
+            status = .noPrinterFound
             if mode == .ble { scanForPrinters() }
         default:
-            status = "连接失败：\(String(describing: error))"
+            status = .connectFailed(error)
         }
     }
 
@@ -795,7 +872,7 @@ final class PrintModel: ObservableObject {
     func scanForPrinters() {
         guard !connecting, !connected, mode == .ble else { return }
         connecting = true
-        status = "扫描蓝牙设备…"
+        status = .scanning
         Task.detached { [weak self] in
             guard let self else { return }
             let ble = await MainActor.run { self.ble }
@@ -803,7 +880,7 @@ final class PrintModel: ObservableObject {
             await MainActor.run {
                 self.connecting = false
                 self.bleDevices = devices
-                self.status = devices.isEmpty ? "未发现蓝牙设备" : "请选择打印机"
+                self.status = devices.isEmpty ? .noDeviceFound : .choosePrinter
             }
         }
     }
@@ -830,8 +907,8 @@ final class PrintModel: ObservableObject {
         UserDefaults.standard.set(m.rawValue, forKey: modeKey)
         connecting = true
         connected = false
-        deviceSummary = ""
-        status = "切换中…"
+        deviceInfo = nil
+        status = .switching
         bleDevices = []
         Task.detached { [weak self] in
             guard let self else { return }
@@ -839,7 +916,7 @@ final class PrintModel: ObservableObject {
             if old == .usb { usb.close() } else { ble.close() }
             await MainActor.run {
                 self.connecting = false
-                self.status = "未连接"
+                self.status = .notConnected
                 self.connect()
             }
         }
@@ -849,35 +926,34 @@ final class PrintModel: ObservableObject {
 
     /// Top-bar / bottom-bar connection state line.
     var stateText: String {
-        if connected { return "已连接 · \(mode.rawValue)" }
-        if connecting { return status }
-        return status.hasPrefix("连接失败") || status.hasPrefix("未发现") || status.hasPrefix("发现多台")
-            ? "连接失败" : "未连接"
+        if connected { return L.connectedVia(mode.label) }
+        if connecting { return status.text }
+        return status.isConnectError ? L.connectFailed : L.notConnected
     }
 
     var isStateError: Bool {
-        !connected && !connecting
-            && (status.hasPrefix("连接失败") || status.hasPrefix("未发现") || status.hasPrefix("发现多台"))
+        !connected && !connecting && status.isConnectError
     }
 
     /// 连接失败详情（popover 折叠框；nil = 无）。
     var connectionError: String? {
-        guard !connected, !connecting, !status.isEmpty, status != "未连接" else { return nil }
-        return status
+        guard !connected, !connecting else { return nil }
+        if case .notConnected = status { return nil }
+        return status.text
     }
 
     /// 纸张一句话摘要（顶栏按钮 / 底栏）。
     var paperSummary: String {
         let size = "\(Int(doc.widthMM))×\(Int(doc.heightMM))"
-        return doc.isDieCut ? "\(size) 模切" : "\(size) 连续纸"
+        return doc.isDieCut ? L.dieCutSize(size) : L.continuousSize(size)
     }
 
     func print_() {
         guard connected, !printing else { return }
         printing = true
         progress = 0
-        pageText = ""
-        status = "发送中…"
+        pageProgress = nil
+        status = .sending
         let doc = self.doc
         let copies = max(self.copies, 1)
         let darkness = UInt8(min(max(darkLevel, 1), 16))
@@ -901,20 +977,20 @@ final class PrintModel: ObservableObject {
                     Task { @MainActor in
                         self.progress = p
                         let page = min(copies, Int(p * Double(copies)) + 1)
-                        self.pageText = "第 \(page)/\(copies) 页"
+                        self.pageProgress = (page, copies)
                     }
                 }
                 await MainActor.run {
                     self.printing = false
                     self.progress = 1
-                    self.status = "已发送 \(copies) 张"
-                    self.showPrintResult(PrintResult(text: "已发送 \(copies) 张", ok: true))
+                    self.status = .sent(copies)
+                    self.showPrintResult(.sent(copies))
                 }
             } catch {
                 await MainActor.run {
                     self.printing = false
-                    self.status = "打印失败：\(String(describing: error))"
-                    self.showPrintResult(PrintResult(text: "打印失败", ok: false))
+                    self.status = .printFailed(error)
+                    self.showPrintResult(.failed)
                 }
             }
         }

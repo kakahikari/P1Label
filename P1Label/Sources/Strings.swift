@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This file is part of P1Label, a macOS label printing app for the
+// Detong P1 thermal label printer.
+// Copyright (C) 2026 P1Label authors
+//
+// P1Label is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free
+// Software Foundation, either version 3 of the License, or (at your option)
+// any later version.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+// or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+// for more details.
+//
+// You should have received a copy of the GNU General Public License along
+// with this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// Every interface string, in all three languages side by side.
+// Order of the arguments: Simplified Chinese, Traditional Chinese, English.
+// A string cannot be added without all three, and nothing outside this file
+// (and L10n.swift) should contain user-visible text.
+// Values are looked up on each read, so views pick up a language change on
+// their next render; do not cache them in stored properties.
+
+enum L {
+    private static func s(_ zhHans: String, _ zhHant: String, _ en: String) -> String {
+        L10n.pick(zhHans, zhHant, en)
+    }
+
+    // MARK: Language
+
+    static var language: String { s("语言", "語言", "Language") }
+    static var followSystem: String { s("跟随系统", "跟隨系統", "Follow System") }
+
+    // MARK: Menus and toolbar
+
+    static var undo: String { s("撤销", "還原", "Undo") }
+    static var redo: String { s("重做", "重做", "Redo") }
+    static var copy: String { s("复制", "拷貝", "Copy") }
+    static var paste: String { s("粘贴", "貼上", "Paste") }
+    static var duplicate: String { s("复制一份", "製作複本", "Duplicate") }
+    static var selectAll: String { s("全选", "全選", "Select All") }
+    static var delete: String { s("删除", "刪除", "Delete") }
+    static var zoomIn: String { s("放大", "放大", "Zoom In") }
+    static var zoomOut: String { s("缩小", "縮小", "Zoom Out") }
+    static var fitWindow: String { s("适应窗口", "符合視窗大小", "Fit to Window") }
+
+    // MARK: Label elements
+
+    static var text: String { s("文字", "文字", "Text") }
+    static var qrCode: String { s("二维码", "QR Code", "QR Code") }
+    static var barcode: String { s("条码", "條碼", "Barcode") }
+    static var newText: String { s("新文字", "新文字", "New text") }
+    static var newQRContent: String { s("内容", "內容", "Content") }
+    static func addElement(_ kind: String) -> String {
+        s("添加\(kind)元素",
+          "加入\(kind)元素",
+          "Add \(kind)")
+    }
+
+    // MARK: Inspector
+
+    static var document: String { s("文档", "文件", "Document") }
+    static var paper: String { s("纸张", "紙張", "Paper") }
+    static var elements: String { s("元素数", "元素數", "Elements") }
+    static func elementCount(_ n: Int) -> String {
+        s("\(n) 个元素",
+          "\(n) 個元素",
+          "\(n) \(n == 1 ? "element" : "elements")")
+    }
+    static var grid: String { s("网格", "格線", "Grid") }
+    static var zoom: String { s("缩放", "縮放", "Zoom") }
+    static var copies: String { s("份数", "份數", "Copies") }
+    static var density: String { s("浓度", "濃度", "Density") }
+    static func elementProperties(_ kind: String) -> String {
+        s("元素属性 · \(kind)",
+          "元素屬性 · \(kind)",
+          "Properties · \(kind)")
+    }
+    static var content: String { s("内容", "內容", "Content") }
+    static var fontSize: String { s("字号", "字級", "Size") }
+    static var bold: String { s("粗体", "粗體", "Bold") }
+    static var wrapWidth: String { s("换行宽", "換行寬", "Wrap at") }
+    static var size: String { s("尺寸", "尺寸", "Size") }
+    static var errorCorrection: String { s("纠错", "容錯", "Level") }
+    static var errorCorrectionDefault: String { s("M（默认）", "M（預設）", "M (default)") }
+    static var qrPlaceholder: String { s("二维码内容", "QR Code 內容", "QR Code content") }
+    static var barcodePlaceholder: String {
+        s("条码内容(字母/数字)",
+          "條碼內容（英文字母／數字）",
+          "Barcode content (letters/digits)")
+    }
+    static var height: String { s("高度", "高度", "Height") }
+    static var width: String { s("宽度", "寬度", "Width") }
+    static var auto: String { s("自动", "自動", "Auto") }
+    static var position: String { s("位置", "位置", "Position") }
+    static var align: String { s("对齐", "對齊", "Align") }
+    static var alignLeft: String { s("左对齐", "靠左對齊", "Align left") }
+    static var alignCenterH: String { s("水平居中", "水平置中", "Center horizontally") }
+    static var alignRight: String { s("右对齐", "靠右對齊", "Align right") }
+    static var alignTop: String { s("顶对齐", "靠上對齊", "Align top") }
+    static var alignCenterV: String { s("垂直居中", "垂直置中", "Center vertically") }
+    static var alignBottom: String { s("底对齐", "靠下對齊", "Align bottom") }
+    static func selectedCount(_ n: Int) -> String {
+        s("已选中 \(n) 个元素",
+          "已選取 \(n) 個元素",
+          "\(n) elements selected")
+    }
+    static var distribute: String { s("分布", "分布", "Spacing") }
+    static var distributeH: String { s("水平等距", "水平等距", "Distribute horizontally") }
+    static var distributeV: String { s("垂直等距", "垂直等距", "Distribute vertically") }
+    static var deleteSelected: String { s("删除所选", "刪除所選", "Delete Selected") }
+    static var layers: String { s("图层", "圖層", "Layers") }
+    static var untitled: String { s("未命名", "未命名", "Untitled") }
+    static var hidden: String { s("已隐藏", "已隱藏", "Hidden") }
+    static var show: String { s("显示", "顯示", "Show") }
+    static var hide: String { s("隐藏", "隱藏", "Hide") }
+
+    // MARK: Canvas
+
+    static var emptyCanvasHint: String {
+        s("点击上方 ＋ 添加文字 / 二维码 / 条码",
+          "點一下上方的 ＋ 加入文字 / QR Code / 條碼",
+          "Use the ＋ buttons above to add text, a QR Code or a barcode")
+    }
+    static var deleteSelectedElement: String { s("删除选中元素", "刪除選取的元素", "Delete selected element") }
+    static var snapOff: String { s("关闭吸附对齐", "關閉吸附對齊", "Turn off snapping") }
+    static var snapOn: String { s("开启吸附对齐", "開啟吸附對齊", "Turn on snapping") }
+
+    // MARK: Paper
+
+    static func paperButton(_ summary: String) -> String {
+        s("纸张 · \(summary)",
+          "紙張 · \(summary)",
+          "Paper · \(summary)")
+    }
+    static func dieCutSize(_ size: String) -> String {
+        s("\(size) 模切",
+          "\(size) 模切",
+          "\(size) die-cut")
+    }
+    static func continuousSize(_ size: String) -> String {
+        s("\(size) 连续纸",
+          "\(size) 連續紙",
+          "\(size) continuous")
+    }
+    static func gapSummary(_ mm: String) -> String {
+        s("间隙 \(mm) mm",
+          "間隙 \(mm) mm",
+          "Gap \(mm) mm")
+    }
+    static var paperAndCalibration: String { s("纸张与校准", "紙張與校正", "Paper & Calibration") }
+    static var custom: String { s("自定义", "自訂", "Custom") }
+    static var unverifiedPaper: String {
+        s("该尺寸未经真机验证，打印前请用真机校准水平偏移",
+          "此尺寸尚未實機驗證，列印前請先校正水平偏移",
+          "This size has not been tested on a real printer. Calibrate the horizontal offset before printing.")
+    }
+    static var widthShort: String { s("宽", "寬", "W") }
+    static var heightShort: String { s("高", "高", "H") }
+    static var paperType: String { s("类型", "類型", "Type") }
+    static var dieCutOption: String { s("模切标签（有间隙）", "模切標籤（有間隙）", "Die-cut labels (with gap)") }
+    static var continuousOption: String { s("连续纸", "連續紙", "Continuous") }
+    static var gap: String { s("间隙", "間隙", "Gap") }
+    static var calibrationAndMargins: String {
+        s("校准与边距（随纸张预设保存）",
+          "校正與邊距（隨紙張預設集儲存）",
+          "Calibration & margins (saved with the paper preset)")
+    }
+    static var horizontalOffset: String { s("水平偏移", "水平偏移", "Left offset") }
+    static func dots(_ n: String) -> String { s("\(n) 点", "\(n) 點", "\(n) dots") }
+    static var marginTop: String { s("上边距", "上邊距", "Top margin") }
+    static var marginBottom: String { s("下边距", "下邊距", "Bottom margin") }
+
+    // MARK: Printer and connection
+
+    static var printerAndConnection: String { s("打印机与连接", "標籤機與連線", "Printer & Connection") }
+    static var connectionType: String { s("连接方式", "連線方式", "Connection") }
+    static var bluetooth: String { s("蓝牙", "藍牙", "Bluetooth") }
+    static var usbHint: String {
+        s("USB 插入打印机即连；连接失败时点「重连」重试。",
+          "插上 USB 後會自動連線；連線失敗時請按「重新連線」。",
+          "The printer connects when the app starts with USB plugged in. If it fails, click Reconnect.")
+    }
+    static var bleSingleConnectionHint: String {
+        s("多数机型仅允许单连接：请先断开手机打印 App 的占用。",
+          "多數機型同時只能有一個連線，請先中斷手機列印 App 的連線。",
+          "Most models accept only one connection at a time. Disconnect the phone app first.")
+    }
+    static var scan: String { s("扫描", "掃描", "Scan") }
+    static var reconnect: String { s("重连", "重新連線", "Reconnect") }
+    static var connect: String { s("连接", "連線", "Connect") }
+    static var details: String { s("详细信息", "詳細資訊", "Details") }
+    static var p1Printer: String { s("P1 打印机", "P1 標籤機", "P1 printer") }
+    static var lastConnected: String { s("上次连接", "上次連線", "Last used") }
+    static var nearbyDevices: String { s("附近设备", "附近裝置", "Nearby devices") }
+    static var unnamedDevice: String { s("未命名设备", "未命名裝置", "Unnamed device") }
+    static var printer: String { s("打印机", "標籤機", "Printer") }
+    static func deviceInfo(_ dpi: Int, _ dots: Int) -> String {
+        s("P1 · DPI \(dpi) · 宽 \(dots)点",
+          "P1 · DPI \(dpi) · 寬 \(dots) 點",
+          "P1 · \(dpi) DPI · \(dots) dots")
+    }
+    static func firmware(_ version: String) -> String {
+        s("固件 \(version)",
+          "韌體 \(version)",
+          "Firmware \(version)")
+    }
+
+    // MARK: Connection status
+
+    static var notConnected: String { s("未连接", "未連線", "Not connected") }
+    static var connected: String { s("已连接", "已連線", "Connected") }
+    static func connectedVia(_ transport: String) -> String {
+        s("已连接 · \(transport)",
+          "已連線 · \(transport)",
+          "Connected · \(transport)")
+    }
+    static var connectFailed: String { s("连接失败", "連線失敗", "Connection failed") }
+    static func connectFailedDetail(_ detail: String) -> String {
+        s("连接失败：\(detail)",
+          "連線失敗：\(detail)",
+          "Connection failed: \(detail)")
+    }
+    static func deviceConnectedVia(_ transport: String) -> String {
+        s("设备已连接 · \(transport)",
+          "裝置已連線 · \(transport)",
+          "Printer connected · \(transport)")
+    }
+    static var deviceConnectFailed: String { s("设备连接失败", "裝置連線失敗", "Printer connection failed") }
+    static var deviceNotConnected: String { s("设备未连接", "裝置未連線", "Printer not connected") }
+    static var connecting: String { s("连接中…", "連線中…", "Connecting…") }
+    static var connectingBluetooth: String { s("蓝牙连接中…", "藍牙連線中…", "Connecting via Bluetooth…") }
+    static var switching: String { s("切换中…", "切換中…", "Switching…") }
+    static var scanningBluetooth: String {
+        s("扫描蓝牙设备…",
+          "正在掃描藍牙裝置…",
+          "Scanning for Bluetooth devices…")
+    }
+    static var bluetoothDropped: String { s("蓝牙连接已断开", "藍牙連線已中斷", "Bluetooth connection lost") }
+    static var multiplePrintersFound: String {
+        s("发现多台打印机，请选择",
+          "找到多台標籤機，請選擇",
+          "Several printers found. Choose one.")
+    }
+    static var noBluetoothPrinter: String {
+        s("未发现蓝牙打印机",
+          "找不到藍牙標籤機",
+          "No Bluetooth printer found")
+    }
+    static var noBluetoothDevice: String { s("未发现蓝牙设备", "找不到藍牙裝置", "No Bluetooth devices found") }
+    static var chooseAPrinter: String { s("请选择打印机", "請選擇標籤機", "Choose a printer") }
+
+    // MARK: Printing
+
+    static var print: String { s("打印", "列印", "Print") }
+    static var sending: String { s("发送中…", "傳送中…", "Sending…") }
+    static func printPage(_ page: Int, _ total: Int) -> String {
+        s("第 \(page)/\(total) 页",
+          "第 \(page)/\(total) 頁",
+          "Page \(page)/\(total)")
+    }
+    static func sent(_ n: Int) -> String {
+        s("已发送 \(n) 张",
+          "已送出 \(n) 張",
+          "Sent \(n) \(n == 1 ? "label" : "labels")")
+    }
+    static var printFailed: String { s("打印失败", "列印失敗", "Print failed") }
+    static func printFailedDetail(_ detail: String) -> String {
+        s("打印失败：\(detail)",
+          "列印失敗：\(detail)",
+          "Print failed: \(detail)")
+    }
+
+    // MARK: Errors
+
+    static var usbNotFound: String {
+        s("未找到打印机 (VID 0x3533 / PID 0x5A11)",
+          "找不到標籤機 (VID 0x3533 / PID 0x5A11)",
+          "Printer not found (VID 0x3533 / PID 0x5A11)")
+    }
+    static func usbError(_ detail: String) -> String {
+        s("USB 错误: \(detail)",
+          "USB 錯誤：\(detail)",
+          "USB error: \(detail)")
+    }
+    static var noResponse: String { s("打印机无响应", "標籤機沒有回應", "The printer is not responding") }
+    static var interfaceBusy: String {
+        s("无法占用打印机接口 (可能被其他程序使用)",
+          "無法使用標籤機介面（可能正被其他程式使用）",
+          "Cannot access the printer (another app may be using it)")
+    }
+    static var notOpen: String { s("未打开", "未開啟", "Not open") }
+    static var bluetoothOff: String { s("蓝牙未开启", "藍牙未開啟", "Bluetooth is off") }
+    static var bleNotFoundDetail: String {
+        s("未发现蓝牙打印机（请确认打印机已开机、未被手机 App 占用）",
+          "找不到藍牙標籤機（請確認標籤機已開機，且沒有被手機 App 占用）",
+          "No Bluetooth printer found (check that it is on and not connected to a phone app)")
+    }
+    static var bleAmbiguous: String {
+        s("发现多台蓝牙打印机，请手动选择",
+          "找到多台藍牙標籤機，請手動選擇",
+          "Several Bluetooth printers found. Choose one.")
+    }
+    static func bleConnectFailed(_ detail: String) -> String {
+        s("蓝牙连接失败: \(detail)",
+          "藍牙連線失敗：\(detail)",
+          "Bluetooth connection failed: \(detail)")
+    }
+    static var bleMissingCharacteristic: String {
+        s("打印机缺少所需的蓝牙特征（写/通知）",
+          "標籤機缺少所需的藍牙特徵（寫入／通知）",
+          "The printer lacks the required Bluetooth characteristics (write/notify)")
+    }
+    static var transportReleased: String { s("传输已释放", "傳輸已釋放", "Transport released") }
+    static var disconnected: String { s("已断开", "已中斷連線", "Disconnected") }
+    static var connectTimeout: String { s("连接超时", "連線逾時", "Connection timed out") }
+    static func serviceDiscoveryFailed(_ detail: String) -> String {
+        s("服务发现失败: \(detail)",
+          "服務探索失敗：\(detail)",
+          "Service discovery failed: \(detail)")
+    }
+    static func characteristicDiscoveryFailed(_ detail: String) -> String {
+        s("特征发现失败: \(detail)",
+          "特徵探索失敗：\(detail)",
+          "Characteristic discovery failed: \(detail)")
+    }
+    static func notifySubscribeFailed(_ detail: String) -> String {
+        s("通知订阅失败: \(detail)",
+          "通知訂閱失敗：\(detail)",
+          "Notification subscription failed: \(detail)")
+    }
+    static func writeConfirmFailed(_ detail: String) -> String {
+        s("写入确认失败: \(detail)",
+          "寫入確認失敗：\(detail)",
+          "Write confirmation failed: \(detail)")
+    }
+}

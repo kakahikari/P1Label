@@ -309,7 +309,7 @@ struct ZoomStepper: View {
             Menu {
                 Button("50%") { scale = 0.5 }
                 Button("200%") { scale = 2.0 }
-                Button("适应窗口") { onFit() }
+                Button(L.fitWindow) { onFit() }
             } label: {
                 Text("\(Int((scale * 100).rounded()))%")
                     .font(.designCaption)

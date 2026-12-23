@@ -1,0 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+"CFBundleName" = "P1 Label";
+"CFBundleDisplayName" = "P1 Label";
+"NSBluetoothAlwaysUsageDescription" = "Connect to a Bluetooth label printer for wireless printing";

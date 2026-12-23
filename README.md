@@ -21,6 +21,8 @@ printer, over USB (libusb) and Bluetooth LE (CoreBluetooth).
   上下边距
 - **打印管线**：CoreText/CoreGraphics 排版 → 384 点阵 1-bit 光栅 →
   RLE 行编码 → LPAPI 协议（对硬件实测校准的字节流）
+- **三语界面**：English / 简体中文 / 繁體中文，顶栏地球图标或菜单栏「语言」
+  即时切换，默认跟随系统（系统自带菜单项始终跟随 macOS 语言）
 - **浅色外观**：app 固定浅色渲染，深色系统下选区、菜单等系统部件
   同样保持浅色
 
@@ -67,6 +69,8 @@ cd P1Label
 P1Label/
   build.sh             构建 + 自包含打包 + ad-hoc 签名
   Sources/
+    Strings.swift      全部界面文案（简体 / 繁体 / 英文三列对照）
+    L10n.swift         界面语言的选择、保存与系统语言匹配
     LPAPI.swift        LPAPI 协议编码（线格式 [0x1F cmd EBV(len) data crc]）
     P1USB.swift        libusb USB 传输 + P1Transport 协议
     P1BLE.swift        CoreBluetooth 蓝牙传输（GATT FF00/FF02/FF01，回退 FFE0）

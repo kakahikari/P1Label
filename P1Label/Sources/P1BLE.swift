@@ -45,17 +45,17 @@ enum BLEError: Error, CustomStringConvertible {
     var description: String {
         switch self {
         case .bluetoothOff:
-            return "蓝牙未开启"
+            return L.bluetoothOff
         case .notFound:
-            return "未发现蓝牙打印机（请确认打印机已开机、未被手机 App 占用）"
+            return L.bleNotFoundDetail
         case .ambiguous:
-            return "发现多台蓝牙打印机，请手动选择"
+            return L.bleAmbiguous
         case .connectFailed(let m):
-            return "蓝牙连接失败: \(m)"
+            return L.bleConnectFailed(m)
         case .characteristicNotFound:
-            return "打印机缺少所需的蓝牙特征（写/通知）"
+            return L.bleMissingCharacteristic
         case .noResponse:
-            return "打印机无响应"
+            return L.noResponse
         }
     }
 }
@@ -147,7 +147,7 @@ final class P1BLE: NSObject, P1Transport {
         let box = ResultBox()
         Task { [weak self] in
             guard let self else {
-                box.result = .failure(BLEError.connectFailed("传输已释放"))
+                box.result = .failure(BLEError.connectFailed(L.transportReleased))
                 sem.signal()
                 return
             }
@@ -192,8 +192,8 @@ final class P1BLE: NSObject, P1Transport {
         peripheral = nil
         central?.stopScan()
         seen = [:]
-        if let c = readyCont { readyCont = nil; c.resume(throwing: BLEError.connectFailed("已断开")) }
-        if let c = scanCont { scanCont = nil; c.resume(throwing: BLEError.connectFailed("已断开")) }
+        if let c = readyCont { readyCont = nil; c.resume(throwing: BLEError.connectFailed(L.disconnected)) }
+        if let c = scanCont { scanCont = nil; c.resume(throwing: BLEError.connectFailed(L.disconnected)) }
         if let c = pickCont { pickCont = nil; c.resume(returning: []) }
         if let c = stateCont { stateCont = nil; c.resume(throwing: BLEError.bluetoothOff) }
     }
@@ -248,7 +248,7 @@ final class P1BLE: NSObject, P1Transport {
     private func waitForPoweredOn(_ c: CBCentralManager) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             queue.async { [weak self] in
-                guard let self else { cont.resume(throwing: BLEError.connectFailed("传输已释放")); return }
+                guard let self else { cont.resume(throwing: BLEError.connectFailed(L.transportReleased)); return }
                 if c.state == .poweredOn {
                     cont.resume()
                     return
@@ -275,7 +275,7 @@ final class P1BLE: NSObject, P1Transport {
         }
         return try await withCheckedThrowingContinuation { cont in
             queue.async { [weak self] in
-                guard let self else { cont.resume(throwing: BLEError.connectFailed("传输已释放")); return }
+                guard let self else { cont.resume(throwing: BLEError.connectFailed(L.transportReleased)); return }
                 self.scanCont = cont
                 self.connectTarget = target
                 self.seen = [:]
@@ -381,7 +381,7 @@ final class P1BLE: NSObject, P1Transport {
     private func bringReady(_ p: CBPeripheral) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             queue.async { [weak self] in
-                guard let self else { cont.resume(throwing: BLEError.connectFailed("传输已释放")); return }
+                guard let self else { cont.resume(throwing: BLEError.connectFailed(L.transportReleased)); return }
                 self.readyCont = cont
                 self.peripheral = p
                 self.rxLock.lock()
@@ -391,7 +391,7 @@ final class P1BLE: NSObject, P1Transport {
                 self.central?.connect(p)
                 self.queue.asyncAfter(deadline: .now() + Self.connectTimeoutSeconds) { [weak self] in
                     guard let self, self.readyCont != nil else { return }
-                    self.resumeReady(.failure(BLEError.connectFailed("连接超时")))
+                    self.resumeReady(.failure(BLEError.connectFailed(L.connectTimeout)))
                     if let stuck = self.peripheral, stuck.state != .disconnected {
                         self.central?.cancelPeripheralConnection(stuck)
                     }
@@ -438,7 +438,7 @@ final class P1BLE: NSObject, P1Transport {
         // No isOpen check: write() also serves the fact queries inside open(),
         // before isOpen is set (same as P1USB).
         guard let p = peripheral, writeChar != nil else {
-            throw BLEError.connectFailed("未连接")
+            throw BLEError.connectFailed(L.notConnected)
         }
         let mtu = p.maximumWriteValueLength(for: writeType)
         let cap = max(20, min(Self.maxWriteLen, mtu))
@@ -465,7 +465,7 @@ final class P1BLE: NSObject, P1Transport {
     private func writeChunk(_ chunk: [UInt8], timeoutMS: Int) throws {
         // No isOpen check: writeChunk also serves the fact queries inside open().
         guard let p = peripheral, let wc = writeChar else {
-            throw BLEError.connectFailed("未连接")
+            throw BLEError.connectFailed(L.notConnected)
         }
         guard writeType == .withResponse else {
             // No ack available; the pacing in sendPage is the flow control.
@@ -481,7 +481,7 @@ final class P1BLE: NSObject, P1Transport {
             return peripheral != nil && writeChar != nil
         }
         if !stillConnected {
-            throw BLEError.connectFailed("蓝牙连接已断开")
+            throw BLEError.connectFailed(L.bluetoothDropped)
         }
         if outcome == .timedOut {
             throw BLEError.noResponse
@@ -492,7 +492,7 @@ final class P1BLE: NSObject, P1Transport {
     /// pageChunkBytes per pageChunkDelayMS regardless of the negotiated MTU
     /// (smaller GATT writes are batched inside each window).
     func sendPage(_ payload: [UInt8], progress: ((Double) -> Void)? = nil) throws {
-        guard isOpen else { throw BLEError.connectFailed("未连接") }
+        guard isOpen else { throw BLEError.connectFailed(L.notConnected) }
         let mtu = max(20, min(Self.maxWriteLen, peripheral?.maximumWriteValueLength(for: writeType) ?? 20))
         let writesPerWindow = max(1, Int((Double(Self.pageChunkBytes) / Double(mtu)).rounded(.up)))
         var sent = 0
@@ -582,7 +582,7 @@ extension P1BLE: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral,
                         error: Error?) {
         // Already on `queue`.
-        resumeReady(.failure(BLEError.connectFailed(error?.localizedDescription ?? "连接失败")))
+        resumeReady(.failure(BLEError.connectFailed(error?.localizedDescription ?? L.connectFailed)))
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral,
@@ -604,7 +604,7 @@ extension P1BLE: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         // Already on `queue`.
         if let error {
-            resumeReady(.failure(BLEError.connectFailed("服务发现失败: \(error.localizedDescription)")))
+            resumeReady(.failure(BLEError.connectFailed(L.serviceDiscoveryFailed(error.localizedDescription))))
             return
         }
         let services = peripheral.services ?? []
@@ -629,7 +629,7 @@ extension P1BLE: CBPeripheralDelegate {
         // Already on `queue`. One callback per service whose characteristics
         // were just discovered.
         if let error {
-            resumeReady(.failure(BLEError.connectFailed("特征发现失败: \(error.localizedDescription)")))
+            resumeReady(.failure(BLEError.connectFailed(L.characteristicDiscoveryFailed(error.localizedDescription))))
             return
         }
         pendingServiceCount -= 1
@@ -652,7 +652,7 @@ extension P1BLE: CBPeripheralDelegate {
         // Notifications are best-effort; a failed CCCD write only degrades the
         // status-query path, printing is blind anyway.
         if let error {
-            lastError = "通知订阅失败: \(error.localizedDescription)"
+            lastError = L.notifySubscribeFailed(error.localizedDescription)
         }
     }
 
@@ -669,7 +669,7 @@ extension P1BLE: CBPeripheralDelegate {
         if let error {
             // Don't ack: the wait times out and writeChunkWithRetry resends the
             // chunk — a silently dropped chunk would corrupt the page.
-            lastError = "写入确认失败: \(error.localizedDescription)"
+            lastError = L.writeConfirmFailed(error.localizedDescription)
             return
         }
         guard let sem = writeAckSem else { return }

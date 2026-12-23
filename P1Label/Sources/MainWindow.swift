@@ -230,6 +230,9 @@ struct ContentView: View {
     @State private var dividerBase: Double?
     @State private var hoveringDivider = false
 
+    /// Wider minimum in English, whose row labels take more room.
+    private var minInspectorWidth: Double { L10n.current == .en ? 256 : 240 }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
@@ -254,7 +257,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     inspectorDivider
                     InspectorPanel(model: model, scale: $scale)
-                        .frame(width: inspectorWidth)
+                        .frame(width: max(inspectorWidth, minInspectorWidth))
                 }
                 statusBar
             }
@@ -315,7 +318,8 @@ struct ContentView: View {
                 .background(popoverAnchor("paper"))
             deviceChip
                 .background(popoverAnchor("device"))
-            IconButton(symbol: "slider.horizontal.3", help: "打印机与连接") {
+            languageMenu
+            IconButton(symbol: "slider.horizontal.3", help: L.printerAndConnection) {
                 showDevicePopover.toggle()
                 showPaperPopover = false
             }
@@ -333,7 +337,7 @@ struct ContentView: View {
             showDevicePopover = false
         } label: {
             HStack(spacing: 6) {
-                Text("纸张 · \(model.paperSummary)")
+                Text(L.paperButton(model.paperSummary))
                     .font(.designBody)
                     .foregroundStyle(Design.textPrimary)
                     .lineLimit(1)
@@ -348,6 +352,23 @@ struct ContentView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// Globe menu; the same picker is also in the menu bar (P1LabelApp).
+    private var languageMenu: some View {
+        Menu {
+            LanguagePicker(model: model)
+        } label: {
+            Image(systemName: "globe")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Design.textSecondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: 36, height: 36)
+        .help(L.language)
+        .accessibilityLabel(L.language)
     }
 
     private var deviceChip: some View {
@@ -369,24 +390,24 @@ struct ContentView: View {
             showDevicePopover.toggle()
             showPaperPopover = false
         }
-        .help("打印机与连接")
+        .help(L.printerAndConnection)
     }
 
     // MARK: Toolbar row (44pt)
 
     private var toolbarRow: some View {
         HStack(spacing: 8) {
-            addButton("文字", kind: .text)
-            addButton("二维码", kind: .qr)
-            addButton("条码", kind: .barcode)
-            IconButton(symbol: "arrow.uturn.left", help: "撤销 ⌘Z",
+            addButton(L.text, kind: .text)
+            addButton(L.qrCode, kind: .qr)
+            addButton(L.barcode, kind: .barcode)
+            IconButton(symbol: "arrow.uturn.left", help: "\(L.undo) ⌘Z",
                        disabled: !model.canUndo) { model.undo() }
-            IconButton(symbol: "arrow.uturn.right", help: "重做 ⇧⌘Z",
+            IconButton(symbol: "arrow.uturn.right", help: "\(L.redo) ⇧⌘Z",
                        disabled: !model.canRedo) { model.redo() }
             Divider().frame(height: 18).overlay(Design.hairline)
-            IconButton(symbol: "doc.on.doc", help: "复制 ⌘C",
+            IconButton(symbol: "doc.on.doc", help: "\(L.copy) ⌘C",
                        disabled: model.selectedIDs.isEmpty) { model.copySelection() }
-            IconButton(symbol: "trash", help: "删除 ⌫",
+            IconButton(symbol: "trash", help: "\(L.delete) ⌫",
                        disabled: model.selectedIDs.isEmpty) { model.deleteSelection() }
             Spacer()
             ZoomStepper(scale: $scale, onFit: { model.requestFit() })
@@ -415,7 +436,7 @@ struct ContentView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("添加\(title)元素")
+        .help(L.addElement(title))
     }
 
     // MARK: Inspector divider (240–340, remembered)
@@ -429,9 +450,9 @@ struct ContentView: View {
                 .gesture(
                     DragGesture(minimumDistance: 1, coordinateSpace: .global)
                         .onChanged { g in
-                            let base = dividerBase ?? inspectorWidth
+                            let base = dividerBase ?? max(inspectorWidth, minInspectorWidth)
                             if dividerBase == nil { dividerBase = base }
-                            inspectorWidth = min(340, max(240, base - g.translation.width))
+                            inspectorWidth = min(340, max(minInspectorWidth, base - g.translation.width))
                         }
                         .onEnded { _ in dividerBase = nil }
                 )
@@ -470,11 +491,11 @@ struct ContentView: View {
                 .font(.designCaption)
                 .foregroundStyle(Design.textSecondary)
             if model.doc.isDieCut {
-                Text("· 间隙 \(String(format: "%.1f", model.doc.gapLenMM)) mm")
+                Text("· \(L.gapSummary(String(format: "%.1f", model.doc.gapLenMM)))")
                     .font(.designCaption)
                     .foregroundStyle(Design.textSecondary)
             }
-            Text("· \(model.doc.elements.filter { !$0.hidden }.count) 个元素")
+            Text("· \(L.elementCount(model.doc.elements.filter { !$0.hidden }.count))")
                 .font(.designCaption)
                 .foregroundStyle(Design.textSecondary)
             Spacer()
@@ -483,7 +504,7 @@ struct ContentView: View {
                     .progressViewStyle(.linear)
                     .tint(Design.accent)
                     .frame(width: 160)
-                Text(model.pageText)
+                Text(model.pageProgress.map { L.printPage($0.page, $0.total) } ?? "")
                     .font(.designCaption)
                     .foregroundStyle(Design.textSecondary)
                     .monospacedDigit()
@@ -493,7 +514,7 @@ struct ContentView: View {
                     .foregroundStyle(result.ok ? Design.stateOK : Design.stateError)
                     .transition(.opacity)
             } else {
-                Text("缩放 \(Int((scale * 100).rounded()))%")
+                Text("\(L.zoom) \(Int((scale * 100).rounded()))%")
                     .font(.designCaption)
                     .foregroundStyle(Design.textTertiary)
                     .monospacedDigit()
@@ -506,9 +527,24 @@ struct ContentView: View {
     }
 
     private var bottomStateText: String {
-        if model.connected { return "设备已连接 · \(model.mode.rawValue)" }
-        if model.connecting { return model.status }
-        return model.isStateError ? "设备连接失败" : "设备未连接"
+        if model.connected { return L.deviceConnectedVia(model.mode.label) }
+        if model.connecting { return model.status.text }
+        return model.isStateError ? L.deviceConnectFailed : L.deviceNotConnected
+    }
+}
+
+// MARK: - Language picker
+
+/// Shared by the title-row globe menu and the menu bar.
+struct LanguagePicker: View {
+    @ObservedObject var model: PrintModel
+
+    var body: some View {
+        Picker(L.language, selection: $model.language) {
+            ForEach(LanguageSetting.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
     }
 }
 
@@ -519,7 +555,7 @@ private struct DevicePopover: View {
 
     var body: some View {
         PopoverCard {
-            Text("打印机与连接")
+            Text(L.printerAndConnection)
                 .font(.designTitle)
                 .foregroundStyle(Design.textPrimary)
 
@@ -534,13 +570,13 @@ private struct DevicePopover: View {
                     .foregroundStyle(model.isStateError && !model.connecting
                                      ? Design.stateError : Design.textPrimary)
                 Spacer(minLength: 0)
-                if model.connected && !model.deviceSummary.isEmpty {
-                    Text(model.deviceSummary)
+                if model.connected, let info = model.deviceInfo {
+                    Text(info.text)
                         .font(.designCaption)
                         .foregroundStyle(Design.textTertiary)
                         .lineLimit(1)
                 } else if !model.connected, !model.connecting {
-                    PillButton(model.mode == .ble && !model.hasSavedBLEDevice ? "扫描" : "重连") {
+                    PillButton(model.mode == .ble && !model.hasSavedBLEDevice ? L.scan : L.reconnect) {
                         if model.mode == .ble && !model.hasSavedBLEDevice {
                             model.scanForPrinters()
                         } else {
@@ -558,7 +594,7 @@ private struct DevicePopover: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } label: {
-                    Text("详细信息")
+                    Text(L.details)
                         .font(.designCaption)
                         .foregroundStyle(Design.textSecondary)
                 }
@@ -567,17 +603,17 @@ private struct DevicePopover: View {
             Divider().overlay(Design.hairline)
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("连接方式")
+                Text(L.connectionType)
                     .font(.designCaption)
                     .foregroundStyle(Design.textSecondary)
                 Segmented(selection: Binding(get: { model.mode },
                                              set: { model.switchMode($0) }),
-                          options: [("USB", TransportMode.usb), ("蓝牙", TransportMode.ble)])
+                          options: [("USB", TransportMode.usb), (L.bluetooth, TransportMode.ble)])
                     .disabled(model.printing || model.connecting)
             }
 
             if model.mode == .usb {
-                Text("USB 插入打印机即连；连接失败时点「重连」重试。")
+                Text(L.usbHint)
                     .font(.designCaption)
                     .foregroundStyle(Design.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -591,12 +627,12 @@ private struct DevicePopover: View {
     private var bleSection: some View {
         if model.hasSavedBLEDevice {
             HStack(spacing: 8) {
-                Text("P1 打印机")
+                Text(L.p1Printer)
                     .font(.designValue)
                     .foregroundStyle(Design.accent)
-                Badge("上次连接")
+                Badge(L.lastConnected)
                 Spacer(minLength: 0)
-                PillButton("连接") { model.connectSavedBLE() }
+                PillButton(L.connect) { model.connectSavedBLE() }
                     .disabled(model.connecting || model.printing)
             }
             .padding(.horizontal, 10)
@@ -607,7 +643,7 @@ private struct DevicePopover: View {
 
         if !model.bleDevices.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("附近设备")
+                Text(L.nearbyDevices)
                     .font(.designCaption)
                     .foregroundStyle(Design.textSecondary)
                 ForEach(model.bleDevices) { d in
@@ -616,7 +652,7 @@ private struct DevicePopover: View {
             }
         }
 
-        Text("多数机型仅允许单连接：请先断开手机打印 App 的占用。")
+        Text(L.bleSingleConnectionHint)
             .font(.designCaption)
             .foregroundStyle(Design.textTertiary)
             .fixedSize(horizontal: false, vertical: true)
@@ -624,7 +660,7 @@ private struct DevicePopover: View {
 
     /// 附近设备行（32pt）：已识别 accent 点 + 「打印机」badge；未识别灰点。
     private func deviceRow(_ d: P1BLE.DeviceInfo) -> some View {
-        let name = d.name.isEmpty ? "未命名设备" : d.name
+        let name = d.name.isEmpty ? L.unnamedDevice : d.name
         return HStack(spacing: 8) {
             Circle()
                 .fill(d.matchesPrinter ? Design.accent : Design.textTertiary)
@@ -635,7 +671,7 @@ private struct DevicePopover: View {
                 .lineLimit(1)
             Spacer(minLength: 0)
             if d.matchesPrinter {
-                Badge("打印机")
+                Badge(L.printer)
             }
         }
         .frame(height: 32)
@@ -700,6 +736,8 @@ private struct PaperPopover: View {
         model.doc.presetID.flatMap { PaperPreset.byID($0) }
     }
 
+    private var marginLabelWidth: CGFloat { L10n.current == .en ? 82 : 56 }
+
     /// 仅自定义/未验证纸张显示警告条（§6.3）。
     private var unverified: Bool {
         selectedPreset.map { !$0.hardwareVerified } ?? true
@@ -707,19 +745,19 @@ private struct PaperPopover: View {
 
     var body: some View {
         PopoverCard {
-            Text("纸张与校准")
+            Text(L.paperAndCalibration)
                 .font(.designTitle)
                 .foregroundStyle(Design.textPrimary)
 
             HStack(spacing: 8) {
-                RowLabel("尺寸", width: 36)
+                RowLabel(L.size, width: 36)
                 PickerField(selection: paperSelection,
                             options: PaperPreset.all.map { ($0.name, $0.id) }
-                                    + [("自定义", PaperPreset.customID)])
+                                    + [(L.custom, PaperPreset.customID)])
             }
 
             if unverified {
-                Text("该尺寸未经真机验证，打印前请用真机校准水平偏移")
+                Text(L.unverifiedPaper)
                     .font(.designCaption)
                     .foregroundStyle(Design.stateWarn)
                     .fixedSize(horizontal: false, vertical: true)
@@ -730,25 +768,25 @@ private struct PaperPopover: View {
             }
 
             HStack(spacing: 8) {
-                RowLabel("宽", width: 16)
+                RowLabel(L.widthShort, width: 16)
                 StepperField(value: paperWidthBinding, range: 20...48, step: 1,
                              format: { String(format: "%.0f mm", $0) })
-                RowLabel("高", width: 16)
+                RowLabel(L.heightShort, width: 16)
                 StepperField(value: paperHeightBinding, range: 10...100, step: 1,
                              format: { String(format: "%.0f mm", $0) })
             }
 
             HStack(spacing: 8) {
-                RowLabel("类型", width: 36)
+                RowLabel(L.paperType, width: 36)
                 PickerField(selection: Binding(
                                 get: { model.doc.isDieCut },
                                 set: { newValue in model.editPaper { $0.isDieCut = newValue } }),
-                            options: [("模切标签（有间隙）", true), ("连续纸", false)])
+                            options: [(L.dieCutOption, true), (L.continuousOption, false)])
             }
 
             if model.doc.isDieCut {
                 HStack(spacing: 8) {
-                    RowLabel("间隙", width: 36)
+                    RowLabel(L.gap, width: 36)
                     StepperField(value: Binding(
                                      get: { model.doc.gapLenMM },
                                      set: { newValue in model.editPaper { $0.gapLenMM = newValue } }),
@@ -759,18 +797,18 @@ private struct PaperPopover: View {
 
             Divider().overlay(Design.hairline)
 
-            Text("校准与边距（随纸张预设保存）")
+            Text(L.calibrationAndMargins)
                 .font(.designCaption)
                 .foregroundStyle(Design.textSecondary)
 
             HStack(spacing: 8) {
-                RowLabel("水平偏移", width: 56)
+                RowLabel(L.horizontalOffset, width: marginLabelWidth)
                 StepperField(value: leftPadBinding, range: 0...120, step: 1,
-                             format: { String(format: "%.0f 点", $0) },
+                             format: { L.dots(String(format: "%.0f", $0)) },
                              warnValue: unverified)
             }
             HStack(spacing: 8) {
-                RowLabel("上边距", width: 56)
+                RowLabel(L.marginTop, width: marginLabelWidth)
                 StepperField(value: Binding(
                                  get: { model.doc.marginTopMM },
                                  set: { newValue in model.editPaper { $0.marginTopMM = newValue } }),
@@ -778,7 +816,7 @@ private struct PaperPopover: View {
                              format: { String(format: "%.1f mm", $0) })
             }
             HStack(spacing: 8) {
-                RowLabel("下边距", width: 56)
+                RowLabel(L.marginBottom, width: marginLabelWidth)
                 StepperField(value: Binding(
                                  get: { model.doc.marginBottomMM },
                                  set: { newValue in model.editPaper { $0.marginBottomMM = newValue } }),

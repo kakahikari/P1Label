@@ -195,6 +195,20 @@ private func testCanvasResize() {
     }
 }
 
+private func testL10n() {
+    checkEqual(L10n.match(["zh-Hant-TW", "en"]), .zhHant, "zh-Hant-TW -> Traditional")
+    checkEqual(L10n.match(["zh-TW"]), .zhHant, "zh-TW -> Traditional")
+    checkEqual(L10n.match(["zh_HK"]), .zhHant, "zh_HK -> Traditional")
+    checkEqual(L10n.match(["zh-Hans-HK"]), .zhHans, "explicit script wins over region")
+    checkEqual(L10n.match(["zh-Hans-CN"]), .zhHans, "zh-Hans-CN -> Simplified")
+    checkEqual(L10n.match(["zh"]), .zhHans, "bare zh -> Simplified")
+    checkEqual(L10n.match(["en-GB", "zh-Hant"]), .en, "first supported language wins")
+    checkEqual(L10n.match(["ja-JP", "zh-Hant-TW"]), .zhHant, "unsupported language is skipped")
+    checkEqual(L10n.match(["ja-JP"]), .en, "no supported language -> English")
+    checkEqual(L10n.match([]), .en, "empty preferences -> English")
+    checkEqual(L10n.resolve(.zhHant), .zhHant, "explicit setting ignores the system")
+}
+
 @main
 struct P1LabelUnitTests {
     static func main() {
@@ -202,6 +216,7 @@ struct P1LabelUnitTests {
         testHistoryStack()
         testPaperAndRenderer()
         testCanvasResize()
+        testL10n()
 
         print("P1Label unit tests: \(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)

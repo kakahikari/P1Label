@@ -46,9 +46,9 @@ enum USBError: Error, CustomStringConvertible {
 
     var description: String {
         switch self {
-        case .deviceNotFound: return "未找到打印机 (VID 0x3533 / PID 0x5A11)"
-        case .libusbError(let m): return "USB 错误: \(m)"
-        case .noResponse: return "打印机无响应"
+        case .deviceNotFound: return L.usbNotFound
+        case .libusbError(let m): return L.usbError(m)
+        case .noResponse: return L.noResponse
         }
     }
 }
@@ -91,7 +91,7 @@ final class P1USB: P1Transport {
             libusb_reset_device(h)
             guard libusb_claim_interface(h, 0) == 0 else {
                 close()
-                throw USBError.libusbError("无法占用打印机接口 (可能被其他程序使用)")
+                throw USBError.libusbError(L.interfaceBusy)
             }
         }
         claimed = true
@@ -127,7 +127,7 @@ final class P1USB: P1Transport {
     // MARK: - Raw IO
 
     func write(_ bytes: [UInt8], timeoutMS: Int = 2000) throws {
-        guard let h = handle else { throw USBError.libusbError("未打开") }
+        guard let h = handle else { throw USBError.libusbError(L.notOpen) }
         var sent: Int32 = 0
         var offset = 0
         let arr = Array(bytes)

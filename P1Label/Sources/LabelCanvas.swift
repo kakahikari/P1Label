@@ -179,7 +179,7 @@ struct LabelCanvas: View {
                 if !hasVisibleElements && drag == nil {
                     VStack {
                         Spacer()
-                        Text("点击上方 ＋ 添加文字 / 二维码 / 条码")
+                        Text(L.emptyCanvasHint)
                             .font(.designCaption)
                             .foregroundStyle(Design.textTertiary)
                         Spacer()
@@ -837,7 +837,7 @@ struct LabelCanvas: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help("删除选中元素")
+                .help(L.deleteSelectedElement)
                 .position(x: rect.maxX, y: rect.minY)
             }
         }
@@ -885,7 +885,7 @@ struct LabelCanvas: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(snapEnabled ? "关闭吸附对齐" : "开启吸附对齐")
+        .help(snapEnabled ? L.snapOff : L.snapOn)
     }
 }
 
@@ -964,17 +964,17 @@ private struct ElementsCanvas: View, Equatable {
             if let img = LabelRenderer.textPreviewImage(text: el.text, fontSize: fontSize,
                                                         bold: el.bold, width: wrapW,
                                                         pixelScale: bucket) {
-                ctx.draw(Image(img, scale: bucket, orientation: .up, label: Text("文本")),
+                ctx.draw(Image(img, scale: bucket, orientation: .up, label: Text(L.text)),
                          in: rect)
             }
         case .qr:
             if let cg = LabelRenderer.qrImage(text: el.text, size: size, pixelScale: 4,
                                               correction: el.errorCorrection) {
-                ctx.draw(Image(cg, scale: 1, orientation: .up, label: Text("二维码")), in: rect)
+                ctx.draw(Image(cg, scale: 1, orientation: .up, label: Text(L.qrCode)), in: rect)
             }
         case .barcode:
             if let cg = LabelRenderer.barcodeImage(text: el.text, height: size, pixelScale: 4) {
-                ctx.draw(Image(cg, scale: 1, orientation: .up, label: Text("条码")), in: rect)
+                ctx.draw(Image(cg, scale: 1, orientation: .up, label: Text(L.barcode)), in: rect)
             }
         }
     }

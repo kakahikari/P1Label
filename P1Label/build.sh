@@ -40,7 +40,7 @@ swiftc -O \
     -L "$LIBUSB_LIB" -lusb-1.0 \
     -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
     -o "$BIN_TMP" \
-    Sources/LPAPI.swift Sources/P1USB.swift Sources/P1BLE.swift Sources/PaperSizes.swift Sources/LabelRenderer.swift Sources/CanvasResize.swift Sources/DesignSystem.swift Sources/History.swift Sources/LabelCanvas.swift Sources/Inspector.swift Sources/MainWindow.swift Sources/P1LabelApp.swift
+    Sources/L10n.swift Sources/Strings.swift Sources/LPAPI.swift Sources/P1USB.swift Sources/P1BLE.swift Sources/PaperSizes.swift Sources/LabelRenderer.swift Sources/CanvasResize.swift Sources/DesignSystem.swift Sources/History.swift Sources/LabelCanvas.swift Sources/Inspector.swift Sources/MainWindow.swift Sources/P1LabelApp.swift
 
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 mv -f "$BIN_TMP" "$APP/Contents/MacOS/P1Label"
@@ -50,6 +50,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleDevelopmentRegion</key> <string>zh-Hans</string>
     <key>CFBundleName</key>              <string>P1标签打印</string>
     <key>CFBundleDisplayName</key>       <string>P1标签打印</string>
     <key>CFBundleIconFile</key>          <string>AppIcon</string>
@@ -66,6 +67,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+
+# Localized app name and permission text. The .lproj folders also tell macOS
+# which languages the app supports, so AppKit's own menus are translated too.
+for LPROJ in "$ROOT"/Resources/*.lproj; do
+    ditto "$LPROJ" "$APP/Contents/Resources/$(basename "$LPROJ")"
+done
 
 # Bundle libusb (dynamically linked per LGPL/GPL) so the app is self-contained.
 LIBUSB_OLD_ID="$(otool -D "$LIBUSB_DYLIB" | tail -n 1)"

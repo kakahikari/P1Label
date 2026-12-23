@@ -12,6 +12,8 @@ BIN="$TMP/p1label-tests"
 swiftc -Onone \
     -target "$(uname -m)-apple-macosx13.0" \
     -o "$BIN" \
+    "$ROOT/P1Label/Sources/L10n.swift" \
+    "$ROOT/P1Label/Sources/Strings.swift" \
     "$ROOT/P1Label/Sources/LPAPI.swift" \
     "$ROOT/P1Label/Sources/PaperSizes.swift" \
     "$ROOT/P1Label/Sources/History.swift" \
