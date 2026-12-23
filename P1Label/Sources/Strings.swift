@@ -34,6 +34,12 @@ enum L {
     static var language: String { s("语言", "語言", "Language") }
     static var followSystem: String { s("跟随系统", "跟隨系統", "Follow System") }
 
+    // MARK: Theme
+
+    static var theme: String { s("外观", "外觀", "Appearance") }
+    static var themeLight: String { s("浅色", "亮色", "Light") }
+    static var themeDark: String { s("深色", "暗色", "Dark") }
+
     // MARK: Menus and toolbar
 
     static var undo: String { s("撤销", "還原", "Undo") }

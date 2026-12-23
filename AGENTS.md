@@ -14,6 +14,8 @@
 - `P1Label/Sources/DesignSystem.swift` — 设计 token v2（docs/design-spec-v2.md §3.2）与
   共享控件（StepperField/PickerField/PositionField/PillButton/IconButton/ZoomStepper）。
   取色一律走 `Design.*`，新代码禁止裸 `Color(red:green:blue:)`。
+  颜色 token 都是亮/暗成对的动态色，主题（`ThemeSetting`）经 `NSApp.appearance` 切换；
+  标签纸与纸上的内容用固定色，不随主题变化。
 - `P1Label/Sources/Inspector.swift` — 右栏属性检查器（无选择=文档概要+份数/浓度，
   单选=元素属性，多选=对齐/分布/删除，底部=图层列表+打印按钮）。
 - `P1Label/Sources/History.swift` — 快照式撤销/重做栈（v2 §5.3）。文档写入必须收敛到

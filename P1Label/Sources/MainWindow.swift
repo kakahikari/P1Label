@@ -185,7 +185,7 @@ private struct Segmented<T: Hashable>: View {
                     .frame(height: 24)
                     .background(
                         RoundedRectangle(cornerRadius: 4)
-                            .fill(selected ? Color.white : .clear)
+                            .fill(selected ? Design.bgSidebar : .clear)
                             .shadow(color: selected ? .black.opacity(0.08) : .clear, radius: 1, y: 1)
                     )
                     .contentShape(Rectangle())
@@ -285,6 +285,7 @@ struct ContentView: View {
         .ignoresSafeArea(edges: .top)
         .sheet(item: $model.imageDraft) { ImageEditor(model: model, draft: $0) }
         .onAppear {
+            model.theme.apply()
             model.startGlobalMonitors()
             model.connect()
             setDefaultWindowSizeIfNeeded()
@@ -333,6 +334,7 @@ struct ContentView: View {
                 .background(popoverAnchor("paper"))
             deviceChip
                 .background(popoverAnchor("device"))
+            themeMenu
             languageMenu
             IconButton(symbol: "slider.horizontal.3", help: L.printerAndConnection) {
                 showDevicePopover.toggle()
@@ -367,6 +369,23 @@ struct ContentView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// Same picker as in the View menu (P1LabelApp).
+    private var themeMenu: some View {
+        Menu {
+            ThemePicker(model: model)
+        } label: {
+            Image(systemName: "circle.lefthalf.filled")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Design.textSecondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: 36, height: 36)
+        .help(L.theme)
+        .accessibilityLabel(L.theme)
     }
 
     /// Globe menu; the same picker is also in the menu bar (P1LabelApp).
@@ -559,6 +578,21 @@ struct LanguagePicker: View {
     var body: some View {
         Picker(L.language, selection: $model.language) {
             ForEach(LanguageSetting.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+    }
+}
+
+// MARK: - Theme picker
+
+/// Shared by the title-row menu and the menu bar.
+struct ThemePicker: View {
+    @ObservedObject var model: PrintModel
+
+    var body: some View {
+        Picker(L.theme, selection: $model.theme) {
+            ForEach(ThemeSetting.allCases) { Text($0.title).tag($0) }
         }
         .pickerStyle(.inline)
         .labelsHidden()

@@ -29,16 +29,19 @@ import SwiftUI
 
 enum Design {
     // Color
-    static let accent = Color(hex: 0x4C6FFF)
-    static let accentSubtle = Color(hex: 0xEEF1FF)
-    static let bgWindow = Color(hex: 0xF2F2F4)
-    static let bgSidebar = Color.white
-    static let bgCanvas = Color(hex: 0xE4E5E9)
-    static let canvasGrid = Color.black.opacity(0.04)
-    static let textPrimary = Color(hex: 0x1C1C1E)
-    static let textSecondary = Color(hex: 0x6C6C70)
-    static let textTertiary = Color(hex: 0x9A9AA0)
-    static let hairline = Color.black.opacity(0.08)
+    // Light / dark pairs; the label paper and what sits on it use fixed colors.
+    static let accent = Color(light: 0x4C6FFF, dark: 0x6684FF)
+    static let accentSubtle = Color(light: 0xEEF1FF, dark: 0x2B3354)
+    static let bgWindow = Color(light: 0xF2F2F4, dark: 0x1E1E20)
+    static let bgSidebar = Color(light: 0xFFFFFF, dark: 0x2A2A2D)
+    static let bgCanvas = Color(light: 0xE4E5E9, dark: 0x161618)
+    static let canvasGrid = Color(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.04, darkAlpha: 0.07)
+    static let textPrimary = Color(light: 0x1C1C1E, dark: 0xF2F2F4)
+    static let textSecondary = Color(light: 0x6C6C70, dark: 0xB0B0B6)
+    static let textTertiary = Color(light: 0x9A9AA0, dark: 0x85858C)
+    static let hairline = Color(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.14)
+    /// Filled buttons with white text; the same in both themes for contrast.
+    static let accentFill = Color(hex: 0x4C6FFF)
     static let stateOK = Color(hex: 0x34C759)
     static let stateWarn = Color(hex: 0xFF9F0A)
     static let stateError = Color(hex: 0xFF3B30)
@@ -60,6 +63,47 @@ private extension Color {
         self.init(red: CGFloat((hex >> 16) & 0xFF) / CGFloat(255),
                   green: CGFloat((hex >> 8) & 0xFF) / CGFloat(255),
                   blue: CGFloat(hex & 0xFF) / CGFloat(255))
+    }
+
+    /// Resolved each time it is drawn, so views follow a theme change by themselves.
+    init(light: UInt32, dark: UInt32, lightAlpha: Double = 1, darkAlpha: Double = 1) {
+        let (day, night) = (NSColor(Color(hex: light).opacity(lightAlpha)),
+                            NSColor(Color(hex: dark).opacity(darkAlpha)))
+        self.init(nsColor: NSColor(name: nil) {
+            $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? night : day
+        })
+    }
+}
+
+// MARK: - Theme
+
+/// What the user picked in the appearance menu.
+enum ThemeSetting: String, CaseIterable, Identifiable {
+    case system, light, dark
+
+    static let defaultsKey = "P1Label.theme"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: return L.followSystem
+        case .light: return L.themeLight
+        case .dark: return L.themeDark
+        }
+    }
+
+    static var saved: ThemeSetting {
+        UserDefaults.standard.string(forKey: defaultsKey).flatMap(ThemeSetting.init(rawValue:)) ?? .system
+    }
+
+    /// App-wide, so alerts and file panels match the window. Nil = follow macOS.
+    @MainActor func apply() {
+        switch self {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
     }
 }
 

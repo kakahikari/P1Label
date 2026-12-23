@@ -116,6 +116,9 @@ struct P1LabelApp: App {
                         .keyboardShortcut("0", modifiers: .command)
                 }
                 .disabled(model.imageDraft != nil)
+                Divider()
+                Menu(L.theme) { ThemePicker(model: model) }
+                Divider()
             }
             CommandMenu(L.language) {
                 LanguagePicker(model: model)
@@ -236,6 +239,12 @@ final class PrintModel: ObservableObject {
     /// re-renders the whole window and the menu bar.
     @Published var language = L10n.savedSetting {
         didSet { L10n.apply(language) }
+    }
+    @Published var theme = ThemeSetting.saved {
+        didSet {
+            UserDefaults.standard.set(theme.rawValue, forKey: ThemeSetting.defaultsKey)
+            theme.apply()
+        }
     }
     @Published var copies = 1
     @Published var darkLevel = 8             // 1..16

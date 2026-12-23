@@ -422,7 +422,7 @@ struct InspectorPanel: View {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Design.accent))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Design.accentFill))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

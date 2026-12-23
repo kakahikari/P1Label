@@ -853,6 +853,7 @@ struct LabelCanvas: View {
                 }
                 .buttonStyle(.plain)
                 .help(L.deleteSelectedElement)
+                .environment(\.colorScheme, .light)   // white button, usually on white paper
                 .position(x: rect.maxX, y: rect.minY)
             }
         }
@@ -875,6 +876,7 @@ struct LabelCanvas: View {
             .frame(width: max(rect.width, 60), height: max(rect.height, 24))
             .background(RoundedRectangle(cornerRadius: 2).fill(.white.opacity(0.92)))
             .overlay(RoundedRectangle(cornerRadius: 2).stroke(Design.accent, lineWidth: 1.2))
+            .environment(\.colorScheme, .light)   // on white paper: keep the caret dark
             .offset(x: offset.x + rect.minX, y: offset.y + rect.minY)
             .onChange(of: inlineFocus) { focused in
                 if !focused, model.inlineEditingID != nil {
