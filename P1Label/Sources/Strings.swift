@@ -292,6 +292,11 @@ enum L {
           "無法使用標籤機介面（可能正被其他程式使用）",
           "Cannot access the printer (another app may be using it)")
     }
+    static var droppedWhilePrinting: String {
+        s("打印机在打印时断线，请检查电量与 USB 线，这张可能没有打完",
+          "標籤機在列印時斷線，請檢查電量與 USB 線，這張可能沒有印完",
+          "The printer disconnected while printing. Check its battery and USB cable; this label may be incomplete.")
+    }
     static var notOpen: String { s("未打开", "未開啟", "Not open") }
     static var bluetoothOff: String { s("蓝牙未开启", "藍牙未開啟", "Bluetooth is off") }
     static var bleNotFoundDetail: String {

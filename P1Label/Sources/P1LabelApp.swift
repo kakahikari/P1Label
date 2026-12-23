@@ -25,6 +25,10 @@
 
 import SwiftUI
 import AppKit
+import os
+
+/// Print/transport errors only — never log label content.
+private let printLog = Logger(subsystem: "local.p1label", category: "print")
 
 // MARK: - App entry
 
@@ -821,7 +825,8 @@ final class PrintModel: ObservableObject {
         // Guard against concurrent open() calls: a second attempt would race the
         // same transport instance (leaked handle / double claim on USB, torn
         // GATT state on BLE).
-        guard !connecting, !connected else { return }
+        // `printing`: print_ owns the transport until it has finished or closed it.
+        guard !connecting, !connected, !printing else { return }
         connecting = true
         status = .connecting(mode)
         Task.detached { [weak self] in
@@ -870,7 +875,7 @@ final class PrintModel: ObservableObject {
 
     /// Blocking scan for the picker; runs off-main so the UI stays responsive.
     func scanForPrinters() {
-        guard !connecting, !connected, mode == .ble else { return }
+        guard !connecting, !connected, !printing, mode == .ble else { return }
         connecting = true
         status = .scanning
         Task.detached { [weak self] in
@@ -963,21 +968,38 @@ final class PrintModel: ObservableObject {
 
         Task.detached { [weak self] in
             guard let self else { return }
+            let transport = await MainActor.run { () -> P1Transport in
+                self.mode == .usb ? self.usb : self.ble
+            }
+            // False while still reconnecting: nothing has reached the printer.
+            var sending = false
             do {
-                let transport = await MainActor.run { () -> P1Transport in
-                    self.mode == .usb ? self.usb : self.ble
+                // The printer may have re-enumerated since open(); the old handle
+                // is dead then, so reopen before writing anything.
+                if let usb = transport as? P1USB, !usb.isAttached {
+                    usb.close()
+                    try usb.open()
                 }
                 // Render off the main thread — all inputs are value copies and
                 // LabelRenderer's caches are lock-guarded, so this is safe to
                 // run concurrently and keeps the UI responsive while rendering.
                 let payload = LabelRenderer.pagePayload(doc, pageKey: pageKey, copies: copies,
                                                         gapType: gapType, gapLenHundredthsMM: gapLen)
+                sending = true
                 try transport.write(LPAPI.frame(LPAPI.darknessCmd, [UInt8(darkness - 1)]), timeoutMS: 2000)
                 try transport.sendPage(payload) { p in
                     Task { @MainActor in
                         self.progress = p
                         let page = min(copies, Int(p * Double(copies)) + 1)
                         self.pageProgress = (page, copies)
+                    }
+                }
+                // Writes can succeed while the printer drops off the bus as the
+                // head starts. Report it; never reprint automatically.
+                if let usb = transport as? P1USB {
+                    try await Task.sleep(nanoseconds: 1_500_000_000)
+                    if !usb.isAttached {
+                        throw USBError.libusbError(L.droppedWhilePrinting)
                     }
                 }
                 await MainActor.run {
@@ -987,9 +1009,23 @@ final class PrintModel: ObservableObject {
                     self.showPrintResult(.sent(copies))
                 }
             } catch {
+                // Unplugged mid-transfer: give the same advice as a drop noticed
+                // afterwards, not libusb's error name. Check before close().
+                var error = error
+                if sending, let usb = transport as? P1USB, !usb.isAttached {
+                    error = USBError.libusbError(L.droppedWhilePrinting)
+                }
+                let failure: DeviceStatus = sending ? .printFailed(error) : .connectFailed(error)
+                let detail = String(describing: error)
+                printLog.error("print failed: \(detail, privacy: .public)")
+                // Drop the possibly dead handle while `printing` still blocks
+                // connect(), then surface the existing reconnect button.
+                transport.close()
                 await MainActor.run {
+                    self.connected = false
+                    self.deviceInfo = nil
                     self.printing = false
-                    self.status = .printFailed(error)
+                    self.status = failure
                     self.showPrintResult(.failed)
                 }
             }

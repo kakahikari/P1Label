@@ -124,6 +124,18 @@ final class P1USB: P1Transport {
         ctx = nil
     }
 
+    /// True while the opened device object is still in libusb's current list.
+    /// A re-enumerated printer is a new object, so a stale handle yields false.
+    /// Performs no transfer to the printer.
+    var isAttached: Bool {
+        guard let h = handle, let c = ctx, let mine = libusb_get_device(h) else { return false }
+        var list: UnsafeMutablePointer<OpaquePointer?>?
+        let n = libusb_get_device_list(c, &list)
+        guard n >= 0, let list else { return false }
+        defer { libusb_free_device_list(list, 1) }
+        return (0..<Int(n)).contains { list[$0] == mine }
+    }
+
     // MARK: - Raw IO
 
     func write(_ bytes: [UInt8], timeoutMS: Int = 2000) throws {
