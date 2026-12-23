@@ -145,6 +145,7 @@ struct InspectorPanel: View {
                 case .qr: qrFields(id, el)
                 case .barcode: barcodeFields(id, el)
                 case .image: imageFields(id, el)
+                case .shape: shapeFields(id, el)
                 }
                 positionRow(id, el)
                 alignRow
@@ -272,6 +273,44 @@ struct InspectorPanel: View {
             RowLabel(L.brightness, width: labelWidth)
             Slider(value: bindBrightness(id, el), in: -100...100).tint(Design.accent)
             valueBox("\(el.brightness)", width: 44)
+        }
+    }
+
+    @ViewBuilder
+    private func shapeFields(_ id: UUID, _ el: LabelElement) -> some View {
+        let paper = LabelRenderer.contentSize(model.doc)
+        let low = LabelElement.minShapeSide
+        HStack(spacing: 8) {
+            RowLabel(L.shape, width: labelWidth)
+            PickerField(selection: bindStyle(id, el, \.shape),
+                        options: ShapeKind.allCases.map { ($0.label, $0) })
+        }
+        HStack(spacing: 8) {
+            RowLabel(L.imageStyle, width: labelWidth)
+            PickerField(selection: bindStyle(id, el, \.shapeFilled),
+                        options: [(L.shapeFilled, true), (L.shapeHollow, false)])
+        }
+        if !el.shapeFilled {
+            sliderRow(L.shapeLine, value: el.shapeLine, range: LabelElement.shapeLineRange) { new in
+                model.editText(id) { $0.shapeLine = new }
+            }
+        }
+        // Width and height are independent: a square turns into a frame or a bar.
+        sliderRow(L.width, value: el.size, range: low...max(low + 1, paper.width)) { new in
+            model.resizeShape(id, width: new, height: el.imageHeight(width: el.size))
+        }
+        sliderRow(L.height, value: el.imageHeight(width: el.size), range: low...max(low + 1, paper.height)) { new in
+            model.resizeShape(id, width: el.size, height: new)
+        }
+    }
+
+    private func sliderRow(_ label: String, value: Int, range: ClosedRange<Int>,
+                           set: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 8) {
+            RowLabel(label, width: labelWidth)
+            Slider(value: Binding(get: { Double(value) }, set: { set(Int($0.rounded())) }),
+                   in: Double(range.lowerBound)...Double(range.upperBound)).tint(Design.accent)
+            valueBox("\(value)", width: 44)
         }
     }
 
@@ -556,6 +595,7 @@ private struct LayerRow: View {
         case .qr: return el.text.isEmpty ? L.qrCode : String(el.text.prefix(8))
         case .barcode: return el.text.isEmpty ? L.barcode : String(el.text.prefix(8))
         case .image: return el.text.isEmpty ? L.untitled : String(el.text.prefix(8))
+        case .shape: return el.shape.label
         }
     }
 
@@ -565,6 +605,7 @@ private struct LayerRow: View {
         case .qr: return "qrcode"
         case .barcode: return "barcode"
         case .image: return "photo"
+        case .shape: return el.shape.symbol(filled: el.shapeFilled)
         }
     }
 

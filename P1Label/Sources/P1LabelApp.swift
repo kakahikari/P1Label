@@ -733,9 +733,16 @@ final class PrintModel: ObservableObject {
             el = LabelElement(kind: .qr, text: L.newQRContent, size: 80)
         case .barcode:
             el = LabelElement(kind: .barcode, text: "12345678", size: 48)
-        case .image:
-            return   // needs a file: see chooseImage()
+        case .image, .shape:
+            return   // see chooseImage() and addShape()
         }
+        insertCentered(el)
+    }
+
+    func addShape(_ shape: ShapeKind, filled: Bool) {
+        var el = LabelElement(shape: shape, filled: filled)
+        let paper = LabelRenderer.contentSize(doc)
+        el.size = min(el.size, paper.width, paper.height)
         insertCentered(el)
     }
 
@@ -799,6 +806,17 @@ final class PrintModel: ObservableObject {
         alert.messageText = L.imageUnreadable
         alert.informativeText = L.imageUnreadableHint
         alert.runModal()
+    }
+
+    /// Inspector sliders: moves the shape back when it grows past the paper edge.
+    func resizeShape(_ id: UUID, width: Int, height: Int) {
+        let paper = LabelRenderer.contentSize(doc)
+        editText(id) {
+            $0.size = width
+            $0.imageAspect = Double(height) / Double(max(width, 1))
+            $0.x = max(0, min($0.x, paper.width - width))
+            $0.y = max(0, min($0.y, paper.height - height))
+        }
     }
 
     func deleteSelection() {

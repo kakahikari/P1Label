@@ -29,13 +29,14 @@ import ImageIO
 
 struct LabelElement: Identifiable, Equatable, Codable {
     enum Kind: String, Codable, CaseIterable {
-        case text, qr, barcode, image
+        case text, qr, barcode, image, shape
         var label: String {
             switch self {
             case .text: return L.text
             case .qr: return L.qrCode
             case .barcode: return L.barcode
             case .image: return L.image
+            case .shape: return L.shape
             }
         }
     }
@@ -53,7 +54,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
     var tracking: Int = 0
     /// Vertical glyph scale in % (100 = as designed); the width is unaffected.
     var textHeight: Int = 100
-    var size: Int = 96           // QR side / barcode height / image width in dots
+    var size: Int = 96           // QR side / barcode height / image, shape width in dots
     var width: Int = 0           // text wrap width in dots; 0 = to paper edge
     /// 图层显隐（设计规格 v2 §5.6）：隐藏元素不参与打印与命中测试。
     var hidden: Bool = false
@@ -62,7 +63,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
     /// Image elements only: the grayscale PNG that prints (ImageEditing.render).
     /// Stored inside the document so labels survive the original file moving.
     var imageData: Data? = nil
-    var imageAspect: Double = 1  // height / width
+    var imageAspect: Double = 1  // height / width, also of shapes
     var dither: Bool = true      // true = halftone (photos), false = threshold (line art)
     var brightness: Int = 0      // -100 (darker) ... 100 (lighter)
 
@@ -74,6 +75,11 @@ struct LabelElement: Identifiable, Equatable, Codable {
     /// Unrounded width (dots) of the uncropped picture, so repeated crops do not
     /// add up rounding errors. Only trusted while it still explains `size`.
     var imageFullWidth: Double? = nil
+
+    /// Shape elements only.
+    var shape = ShapeKind.rectangle
+    var shapeFilled: Bool = true
+    var shapeLine: Int = 4                  // line width in dots when hollow
 
     static let trackingRange = -20...100
     static let textHeightRange = 50...300
@@ -87,6 +93,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
         case fontFamily, tracking, textHeight
         case imageData, imageAspect, dither, brightness
         case imageSource, imageCrop, imageCutout, imageFullWidth
+        case shape, shapeFilled, shapeLine
     }
 
     init(kind: Kind, x: Int = 4, y: Int = 4, text: String = "", fontSize: CGFloat = 24,
@@ -123,9 +130,12 @@ struct LabelElement: Identifiable, Equatable, Codable {
         imageCutout = try c.decodeIfPresent(Bool.self, forKey: .imageCutout) ?? false
         imageFullWidth = (try c.decodeIfPresent(Double.self, forKey: .imageFullWidth))
             .map { min(max($0, 1), Self.maxImageDots / Double(ImageEditing.minCrop) * 2) }
+        shape = try c.decodeIfPresent(ShapeKind.self, forKey: .shape) ?? .rectangle
+        shapeFilled = try c.decodeIfPresent(Bool.self, forKey: .shapeFilled) ?? true
+        shapeLine = Self.shapeLineRange.clamp(try c.decodeIfPresent(Int.self, forKey: .shapeLine) ?? 4)
         // Limit width and height together: each may be in range while their
         // product is a bitmap of a billion pixels.
-        if kind == .image {
+        if kind == .image || kind == .shape {
             size = min(max(size, 1), max(1, Int(Self.maxImageDots / max(imageAspect, 1))))
         }
     }
@@ -142,7 +152,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
         switch kind {
         case .qr: return size
         case .barcode: return size
-        case .image: return imageHeight(width: size)
+        case .image, .shape: return imageHeight(width: size)
         case .text:
             return LabelRenderer.measureText(self, width: wrapWidth(printableWidth: printableWidth)).0
         }
@@ -150,7 +160,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
 
     func dotsWidth(printableWidth: Int = LabelDocument.paperWidthDots) -> Int {
         switch kind {
-        case .qr, .image: return size
+        case .qr, .image, .shape: return size
         case .barcode: return LabelRenderer.barcodeWidth(text: text, height: size)
         case .text:
             let w = wrapWidth(printableWidth: printableWidth)
@@ -178,7 +188,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
     func displayWidth(fontSize: CGFloat, size: Int, x xPos: Int, width: Int? = nil,
                       printableWidth: Int = LabelDocument.paperWidthDots) -> Int {
         switch kind {
-        case .qr, .image: return size
+        case .qr, .image, .shape: return size
         case .barcode: return LabelRenderer.barcodeWidth(text: text, height: size)
         case .text:
             let w = wrapWidth(at: xPos, width: width, printableWidth: printableWidth)
@@ -191,7 +201,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
                        printableWidth: Int = LabelDocument.paperWidthDots) -> Int {
         switch kind {
         case .qr, .barcode: return size
-        case .image: return imageHeight(width: size)
+        case .image, .shape: return imageHeight(width: size)
         case .text:
             return LabelRenderer.measureText(self, fontSize: fontSize,
                                              width: wrapWidth(at: xPos, width: width,
@@ -338,6 +348,14 @@ enum LabelRenderer {
                     ctx.draw(img, in: rect)
                     ctx.restoreGState()
                 }
+            case .shape:
+                ctx.saveGState()
+                ctx.translateBy(x: rect.minX, y: rect.maxY)
+                ctx.scaleBy(x: 1, y: -1)   // the path has y pointing down
+                ctx.addPath(el.shapePath(width: ew, height: eh))
+                ctx.setFillColor(gray: 0, alpha: 1)
+                ctx.fillPath()
+                ctx.restoreGState()
             }
         }
 

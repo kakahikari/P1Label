@@ -117,6 +117,10 @@ struct BoardSet: Equatable {
 
 // MARK: - File format
 
+private extension LabelElement {
+    var needsFileVersion2: Bool { kind == .shape }
+}
+
 enum BoardFileError: LocalizedError {
     case notABoardFile, newerVersion
 
@@ -131,7 +135,9 @@ enum BoardFileError: LocalizedError {
 /// On-disk layout of a .p1label file.
 struct BoardFile: Codable {
     static let fileExtension = "p1label"
-    static let currentVersion = 1
+    /// 2 = has shapes. Written only when needed, so that other files still open
+    /// in version 1 apps.
+    static let currentVersion = 2
     private static let formatName = "p1label"
 
     var format = formatName
@@ -142,7 +148,9 @@ struct BoardFile: Codable {
     static func encode(_ set: BoardSet) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return try encoder.encode(BoardFile(activeBoardID: set.activeID, boards: set.boards))
+        let needsV2 = set.boards.contains { $0.document.elements.contains(where: \.needsFileVersion2) }
+        return try encoder.encode(BoardFile(version: needsV2 ? 2 : 1, activeBoardID: set.activeID,
+                                            boards: set.boards))
     }
 
     static func decode(_ data: Data) throws -> BoardSet {

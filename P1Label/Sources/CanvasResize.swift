@@ -108,7 +108,7 @@ enum CanvasResize {
             return textPreview(base: base, xLeads: xLeads, targetLead: targetLead,
                                rawRatio: max(rx, ry), fitW: fitW, fitH: fitH,
                                printableWidth: printableWidth)
-        case .qr, .barcode, .image:
+        case .qr, .barcode, .image, .shape:
             return codePreview(base: base, xLeads: xLeads, targetLead: targetLead,
                                rawRatio: max(rx, ry), fitW: fitW, fitH: fitH)
         }
@@ -217,7 +217,7 @@ enum CanvasResize {
                                     rawRatio: CGFloat, fitW: CGFloat,
                                     fitH: CGFloat) -> Preview {
         let p0 = CGFloat(max(base.size, 1))
-        let isImage = base.kind == .image
+        let isImage = base.kind == .image || base.kind == .shape   // sized the same way
         let minSize = isImage ? minImageWidth(aspect: base.imageAspect, paperHeight: Int(fitH)) : minCodeSize
         let maxSize = isImage ? maxImageWidth : maxCodeSize
         let minSide = CGFloat(minSize)
@@ -252,7 +252,12 @@ enum CanvasResize {
         }
         if side <= minSide + 1e-6 || side >= maxSide - 1e-6 { limited = true }
 
-        let finalSide = min(max(Int(side.rounded()), minSize), maxSize)
+        var finalSide = min(max(Int(side.rounded()), minSize), maxSize)
+        // Rounding up one dot of width can add many dots of height to a tall one.
+        while finalSide > minSize, box(CGFloat(finalSide)).w > Int(fitW) || box(CGFloat(finalSide)).h > Int(fitH) {
+            finalSide -= 1
+            limited = true
+        }
         let finalBox = box(CGFloat(finalSide))
         let achieved = xLeads ? finalBox.w : finalBox.h
         if abs(CGFloat(achieved) - targetLead) > 1.0 { limited = true }

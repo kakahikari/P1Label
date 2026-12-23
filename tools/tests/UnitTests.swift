@@ -582,6 +582,71 @@ private func testTextStyle() {
     } else { check(false, "styled resize preview non-nil") }
 }
 
+// MARK: - Saved papers and shapes
+
+private func testSavedPaper() {
+    var doc = LabelDocument()
+    doc.widthMM = 30; doc.heightMM = 50; doc.isDieCut = false; doc.leftPadDots = 80; doc.marginTopMM = 1
+    let paper = SavedPaper(name: "a", from: doc)
+    var other = LabelDocument()
+    let elements = other.elements
+    paper.apply(to: &other)
+    check(paper.matches(other), "applied paper matches")
+    checkEqual(other.leftPadDots, 80, "calibration is part of the paper")
+    checkEqual(other.elements, elements, "elements are left alone")
+    other.gapLenMM = 5
+    check(!paper.matches(other), "an edited value no longer matches")
+    checkEqual(try! JSONDecoder().decode(SavedPaper.self, from: JSONEncoder().encode(paper)), paper, "round trip")
+}
+
+/// Black dots of a label holding one element: count and bounds.
+private func ink(_ el: LabelElement, _ base: LabelDocument = LabelDocument()) -> (count: Int, box: CGRect) {
+    var doc = base
+    doc.elements = [el]
+    let g = LabelRenderer.renderGray(doc)
+    var n = 0, box = CGRect.null
+    for y in 0..<g.height {
+        for x in 0..<g.width where g.pixels[y * g.width + x] < 128 {
+            n += 1
+            box = box.union(CGRect(x: x, y: y, width: 1, height: 1))
+        }
+    }
+    return (n, box)
+}
+
+private func testShapes() {
+    for kind in ShapeKind.allCases {
+        for filled in [true, false] {
+            var el = LabelElement(shape: kind, filled: filled)
+            (el.x, el.y, el.size, el.imageAspect, el.shapeLine) = (20, 30, 120, 0.5, 12)
+            let box = CGRect(x: 20, y: 30, width: 120, height: 60), black = ink(el)
+            check(black.count > 0 && box.contains(black.box), "\(kind) stays in its box")
+            // Sharp tips fade out within a few dots.
+            check(box.insetBy(dx: 8, dy: 8).intersection(black.box) == box.insetBy(dx: 8, dy: 8), "\(kind) fills its box")
+        }
+        var solid = LabelElement(shape: kind, filled: true), hollow = solid
+        solid.size = 100; hollow.size = 100; hollow.shapeFilled = false
+        check(ink(hollow).count < ink(solid).count, "\(kind) outline is hollow")
+    }
+    var rect = LabelElement(shape: .rectangle, filled: false)
+    (rect.size, rect.shapeLine) = (50, 3)
+    checkEqual(ink(rect).count, 50 * 50 - 44 * 44, "line width in dots")
+
+    let shaped = BoardSet(document: { var d = LabelDocument(); d.elements = [rect]; return d }())
+    let data = try! BoardFile.encode(shaped)
+    check(String(decoding: data, as: UTF8.self).contains("\"version\":2"), "shapes need version 2")
+    checkEqual(try! BoardFile.decode(data), shaped, "shape round trip")
+    check(String(decoding: try! BoardFile.encode(BoardSet(document: LabelDocument())), as: UTF8.self)
+        .contains("\"version\":1"), "other files stay readable for older apps")
+
+    // Growing a tall shape to the paper edge must not round past it.
+    var tall = LabelElement(shape: .rectangle, filled: true)
+    (tall.x, tall.y, tall.size, tall.imageAspect) = (0, 80, 8, 12.5)
+    let p = CanvasResize.preview(base: tall, translation: CGSize(width: 0, height: 500), scale: 1,
+                                 printableWidth: 304, paperHeight: 240)!
+    check(tall.imageHeight(width: p.size) <= 160, "resize stops at the paper edge")
+}
+
 // MARK: - Boards, file format and session tests
 
 private func testBoards() {
@@ -715,6 +780,8 @@ struct P1LabelUnitTests {
         testImageElement()
         testImageEditing()
         testTextStyle()
+        testSavedPaper()
+        testShapes()
         testBoards()
         testBoardFile()
         testBoardSession()

@@ -442,6 +442,7 @@ struct ContentView: View {
             addButton("qrcode", L.qrCode) { model.addElement(.qr) }
             addButton("barcode", L.barcode) { model.addElement(.barcode) }
             addButton("photo", L.image) { model.chooseImage() }
+            shapeMenu
             IconButton(symbol: "arrow.uturn.left", help: "\(L.undo) ⌘Z",
                        disabled: !model.canUndo) { model.undo() }
             IconButton(symbol: "arrow.uturn.right", help: "\(L.redo) ⇧⌘Z",
@@ -462,21 +463,48 @@ struct ContentView: View {
     }
 
     private func addButton(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .medium))
-                Text(title)
-                    .font(.system(size: 12, weight: .medium))
-            }
-            .foregroundStyle(Design.accent)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: Design.radiusControl).fill(Design.accentSubtle))
-            .contentShape(Rectangle())
+        Button(action: action) { addLabel(symbol, title) }
+            .buttonStyle(.plain)
+            .help(L.addElement(title))
+    }
+
+    private func addLabel(_ symbol: String, _ title: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .medium))
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
         }
+        .foregroundStyle(Design.accent)
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .background(RoundedRectangle(cornerRadius: Design.radiusControl).fill(Design.accentSubtle))
+        .contentShape(Rectangle())
+    }
+
+    private var shapeMenu: some View {
+        Menu {
+            shapeItems(L.shapeFilled, filled: true)
+            shapeItems(L.shapeHollow, filled: false)
+        } label: {
+            addLabel("square.on.circle", L.shape)
+        }
+        // .plain keeps the label as drawn; .borderlessButton would restyle it.
+        .menuStyle(.button)
         .buttonStyle(.plain)
-        .help(L.addElement(title))
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(L.addElement(L.shape))
+    }
+
+    private func shapeItems(_ title: String, filled: Bool) -> some View {
+        Section(title) {
+            ForEach(ShapeKind.allCases, id: \.self) { shape in
+                Button { model.addShape(shape, filled: filled) } label: {
+                    Label(shape.label, systemImage: shape.symbol(filled: filled)).labelStyle(.titleAndIcon)
+                }
+            }
+        }
     }
 
     // MARK: Inspector divider (240–340, remembered)

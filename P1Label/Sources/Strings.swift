@@ -132,6 +132,17 @@ enum L {
     static var qrCode: String { s("二维码", "QR Code", "QR Code") }
     static var barcode: String { s("条码", "條碼", "Barcode") }
     static var image: String { s("图片", "圖片", "Image") }
+    static var shape: String { s("图形", "圖形", "Shape") }
+    static var shapeFilled: String { s("实心", "實心", "Filled") }
+    static var shapeHollow: String { s("空心", "空心", "Outline") }
+    static var shapeLine: String { s("线宽", "線寬", "Line") }
+    static var shapeRectangle: String { s("方形", "方形", "Rectangle") }
+    static var shapeRoundedRectangle: String { s("圆角方形", "圓角方形", "Rounded Rectangle") }
+    static var shapeEllipse: String { s("圆形", "圓形", "Circle") }
+    static var shapeTriangle: String { s("三角形", "三角形", "Triangle") }
+    static var shapeDiamond: String { s("菱形", "菱形", "Diamond") }
+    static var shapeHexagon: String { s("六边形", "六邊形", "Hexagon") }
+    static var shapeStar: String { s("星形", "星形", "Star") }
     static var newText: String { s("新文字", "新文字", "New text") }
     static var newQRContent: String { s("内容", "內容", "Content") }
     static func addElement(_ kind: String) -> String {
@@ -216,9 +227,9 @@ enum L {
     // MARK: Canvas
 
     static var emptyCanvasHint: String {
-        s("点击上方按钮添加文字 / 二维码 / 条码 / 图片",
-          "點一下上方的按鈕加入文字 / QR Code / 條碼 / 圖片",
-          "Use the buttons above to add text, a QR Code, a barcode or an image")
+        s("点击上方按钮添加文字 / 二维码 / 条码 / 图片 / 图形",
+          "點一下上方的按鈕加入文字 / QR Code / 條碼 / 圖片 / 圖形",
+          "Use the buttons above to add text, a QR Code, a barcode, an image or a shape")
     }
     static var deleteSelectedElement: String { s("删除选中元素", "刪除選取的元素", "Delete selected element") }
     static var snapOff: String { s("关闭吸附对齐", "關閉吸附對齊", "Turn off snapping") }

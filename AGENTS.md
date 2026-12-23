@@ -27,6 +27,9 @@
   计算属性，撤销栈每画版一份；切换当前画版必须经 `changeBoards`（先提交未完成的文字编辑）。
   给元素/文档加字段时用 `decodeIfPresent` + 默认值，旧文件即可继续打开；只有旧版 app 会误读时才升
   `BoardFile.currentVersion`；数值字段要在 `sanitized` 里限制范围（坏文件会让 app 每次启动都崩溃）。
+- `P1Label/Sources/LabelShapes.swift` — 内置几何图形（`ShapeKind`）。画布与打印填充同一条路径；空心线条
+  完全画在框内，线宽不会让图形超出选框。宽 = `size`，高 = `size × imageAspect`（与图片共用缩放逻辑）。
+  含图形的文件写成 version 2，其余仍写 version 1，旧版 app 可继续打开。
 - `P1Label/Sources/BoardBar.swift` — 画布上方的画版标签列，纯界面。
 - `P1Label/Sources/MainWindow.swift` — 主窗口骨架：48pt 顶栏 + 44pt 工具栏 + 画布区 +
   280(240–340)pt 检查器 + 32pt 状态条；设备/纸张配置在 308pt popover 卡片。

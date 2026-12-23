@@ -16,6 +16,7 @@ swiftc -Onone \
     "$ROOT/P1Label/Sources/Strings.swift" \
     "$ROOT/P1Label/Sources/LPAPI.swift" \
     "$ROOT/P1Label/Sources/PaperSizes.swift" \
+    "$ROOT/P1Label/Sources/LabelShapes.swift" \
     "$ROOT/P1Label/Sources/History.swift" \
     "$ROOT/P1Label/Sources/LabelRenderer.swift" \
     "$ROOT/P1Label/Sources/ImageEditing.swift" \

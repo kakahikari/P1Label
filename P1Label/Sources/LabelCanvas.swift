@@ -1006,6 +1006,10 @@ private struct ElementsCanvas: View, Equatable {
                 ctx.draw(Image(cg, scale: 1, orientation: .up, label: Text(L.image))
                     .interpolation(.none), in: rect)
             }
+        case .shape:
+            let path = el.shapePath(width: size, height: el.imageHeight(width: size))
+            ctx.fill(Path(path).applying(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: s, y: s)),
+                     with: .color(.black))
         }
     }
 }
