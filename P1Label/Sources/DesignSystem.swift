@@ -426,9 +426,25 @@ struct PillButton: View {
     }
 }
 
+/// Floppy disk, the usual "save" icon; SF Symbols has none.
+struct FloppyShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let u = min(rect.width, rect.height) / 16
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * u, y: rect.minY + y * u) }
+        var path = Path()
+        // Body with the cut corner, the shutter on top, the paper label below.
+        path.addLines([p(1.5, 1.5), p(11.5, 1.5), p(14.5, 4.5), p(14.5, 14.5), p(1.5, 14.5)])
+        path.closeSubpath()
+        path.addLines([p(4.5, 1.5), p(4.5, 5.5), p(10.5, 5.5), p(10.5, 1.5)])
+        path.addLines([p(4, 14.5), p(4, 9), p(12, 9), p(12, 14.5)])
+        return path
+    }
+}
+
 /// 36×36 toolbar icon button; hover paints a bg.window rounded square.
+/// `symbol` nil draws the floppy disk.
 struct IconButton: View {
-    let symbol: String
+    let symbol: String?
     var help: String = ""
     var disabled = false
     var action: () -> Void
@@ -436,8 +452,14 @@ struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
+            Group {
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 14, weight: .medium))
+                } else {
+                    FloppyShape().stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                        .frame(width: 16, height: 16)
+                }
+            }
                 .foregroundStyle(disabled ? Design.textTertiary : Design.textSecondary)
                 .frame(width: 36, height: 36)
                 .background(
@@ -450,6 +472,7 @@ struct IconButton: View {
         .disabled(disabled)
         .onHover { hovered = $0 }
         .help(help)
+        .accessibilityLabel(help)
     }
 }
 

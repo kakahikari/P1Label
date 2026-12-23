@@ -42,9 +42,11 @@ struct BoardBar: View {
             .fixedSize(horizontal: false, vertical: true)
             Button { model.addBoard() } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Design.accent)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Design.textSecondary)
                     .frame(width: 26, height: 26)
+                    .background(RoundedRectangle(cornerRadius: Design.radiusControl).fill(Design.bgSidebar))
+                    .overlay(RoundedRectangle(cornerRadius: Design.radiusControl).stroke(Design.hairline, lineWidth: 1))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

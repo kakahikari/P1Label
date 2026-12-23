@@ -216,9 +216,9 @@ enum L {
     // MARK: Canvas
 
     static var emptyCanvasHint: String {
-        s("点击上方 ＋ 添加文字 / 二维码 / 条码 / 图片",
-          "點一下上方的 ＋ 加入文字 / QR Code / 條碼 / 圖片",
-          "Use the ＋ buttons above to add text, a QR Code, a barcode or an image")
+        s("点击上方按钮添加文字 / 二维码 / 条码 / 图片",
+          "點一下上方的按鈕加入文字 / QR Code / 條碼 / 圖片",
+          "Use the buttons above to add text, a QR Code, a barcode or an image")
     }
     static var deleteSelectedElement: String { s("删除选中元素", "刪除選取的元素", "Delete selected element") }
     static var snapOff: String { s("关闭吸附对齐", "關閉吸附對齊", "Turn off snapping") }

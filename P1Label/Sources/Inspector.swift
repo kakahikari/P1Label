@@ -561,7 +561,7 @@ private struct LayerRow: View {
 
     private var kindSymbol: String {
         switch el.kind {
-        case .text: return "textformat.alt"
+        case .text: return "t.square"
         case .qr: return "qrcode"
         case .barcode: return "barcode"
         case .image: return "photo"

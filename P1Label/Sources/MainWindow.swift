@@ -431,13 +431,14 @@ struct ContentView: View {
 
     private var toolbarRow: some View {
         HStack(spacing: 8) {
+            IconButton(symbol: "doc.badge.plus", help: L.newFile + " ⌘N") { model.newFile() }
             IconButton(symbol: "folder", help: L.openFile + " ⌘O") { model.chooseFileToOpen() }
-            IconButton(symbol: "square.and.arrow.down", help: L.saveFile + " ⌘S") { model.saveFile() }
+            IconButton(symbol: nil, help: L.saveFile + " ⌘S") { model.saveFile() }
             Divider().frame(height: 18).overlay(Design.hairline)
-            addButton(L.text) { model.addElement(.text) }
-            addButton(L.qrCode) { model.addElement(.qr) }
-            addButton(L.barcode) { model.addElement(.barcode) }
-            addButton(L.image) { model.chooseImage() }
+            addButton("t.square", L.text) { model.addElement(.text) }
+            addButton("qrcode", L.qrCode) { model.addElement(.qr) }
+            addButton("barcode", L.barcode) { model.addElement(.barcode) }
+            addButton("photo", L.image) { model.chooseImage() }
             IconButton(symbol: "arrow.uturn.left", help: "\(L.undo) ⌘Z",
                        disabled: !model.canUndo) { model.undo() }
             IconButton(symbol: "arrow.uturn.right", help: "\(L.redo) ⇧⌘Z",
@@ -457,11 +458,11 @@ struct ContentView: View {
         .overlay(alignment: .bottom) { Divider().overlay(Design.hairline) }
     }
 
-    private func addButton(_ title: String, action: @escaping () -> Void) -> some View {
+    private func addButton(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Image(systemName: "plus")
-                    .font(.system(size: 9, weight: .medium))
+                Image(systemName: symbol)
+                    .font(.system(size: 12, weight: .medium))
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
             }
