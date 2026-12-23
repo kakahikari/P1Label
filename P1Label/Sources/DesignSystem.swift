@@ -292,11 +292,12 @@ struct PositionField: View {
 
 // MARK: - PercentField
 
-/// Editable percentage. Out-of-range input is not written while typing ("1"
+/// Editable percentage (or another whole number with a unit). Out-of-range input is not written while typing ("1"
 /// on the way to "120") and is clamped once editing ends.
 struct PercentField: View {
     @Binding var value: Int
     let range: ClosedRange<Int>
+    var unit = "%"
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -309,7 +310,7 @@ struct PercentField: View {
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
                 .focused($focused)
-            Text("%")
+            Text(unit)
                 .font(.designCaption)
                 .foregroundStyle(Design.textTertiary)
         }

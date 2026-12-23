@@ -21,6 +21,7 @@
 // PaperPreset, LabelRenderer, CanvasResize, LabelBoards). Run via `tools/run_tests.sh`.
 
 import CoreGraphics
+import CoreImage
 import Foundation
 import ImageIO
 
@@ -311,8 +312,8 @@ private func testImageElement() {
     if let tall = imageElement(makePNG(10, 400) { _, _ in 0 }, size: 6) {
         let small = CanvasResize.preview(base: tall, translation: .zero, scale: 2, printableWidth: pw, paperHeight: ph + 20)
         checkEqual(small?.size, 6, "tall image keeps its narrow width")
-        checkEqual(CanvasResize.minImageWidth(aspect: 10, paperHeight: 16), 1, "large margins leave little height")
-        checkEqual(CanvasResize.minImageWidth(aspect: 1, paperHeight: 240), 8, "normal pictures keep 8 dots")
+        checkEqual(CanvasResize.minImageWidth(aspect: 10, turned: false, paper: (304, 16)), 1, "large margins leave little height")
+        checkEqual(CanvasResize.minImageWidth(aspect: 1, turned: false, paper: (304, 240)), 8, "normal pictures keep 8 dots")
     } else { check(false, "tall PNG imports") }
 }
 
@@ -647,6 +648,170 @@ private func testShapes() {
     check(tall.imageHeight(width: p.size) <= 160, "resize stops at the paper edge")
 }
 
+// MARK: - Rotation tests
+
+private func raster(_ el: LabelElement, _ base: LabelDocument) -> (px: [Bool], w: Int, h: Int) {
+    var doc = base
+    doc.elements = [el]
+    let g = LabelRenderer.renderGray(doc)
+    let w = el.dotsWidth(), h = el.dotsHeight()
+    var px: [Bool] = []
+    for y in 0..<h { for x in 0..<w { px.append(g.pixels[(el.y + y) * g.width + el.x + x] < 128) } }
+    return (px, w, h)
+}
+
+/// What a scanner reads from the printed dots.
+private func scanQR(_ el: LabelElement, _ base: LabelDocument) -> String? {
+    var doc = base
+    doc.elements = [el]
+    let g = LabelRenderer.renderGray(doc), k = 4
+    let ctx = LabelRenderer.grayContext(width: g.width * k, height: g.height * k)!
+    ctx.setFillColor(gray: 0, alpha: 1)
+    for y in 0..<g.height {
+        for x in 0..<g.width where g.pixels[y * g.width + x] < 128 {
+            ctx.fill(CGRect(x: x * k, y: (g.height - 1 - y) * k, width: k, height: k))
+        }
+    }
+    let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: nil)!
+    return (detector.features(in: CIImage(cgImage: ctx.makeImage()!)).first as? CIQRCodeFeature)?.messageString
+}
+
+private func testRotation() {
+    var doc = LabelDocument()
+    doc.elements = []
+    let paper = LabelRenderer.contentSize(doc)
+
+    var shape = LabelElement(shape: .triangle, filled: true)
+    (shape.x, shape.y, shape.size, shape.imageAspect) = (60, 60, 81, 0.5)
+    let qr = LabelElement(kind: .qr, x: 70, y: 60, text: "https://example.com/abc", size: 100)
+    let barcode = LabelElement(kind: .barcode, x: 40, y: 80, text: "12345678", size: 48)
+    var photo = LabelElement(kind: .image, x: 60, y: 60, size: 120)
+    photo.imageData = makePNG(8, 4) { x, _ in x < 4 ? 0 : 255 }
+    photo.imageAspect = 0.5
+    let text = LabelElement(kind: .text, x: 40, y: 60, text: "Label 標籤", fontSize: 30)
+
+    // A quarter turn moves the very same dots.
+    for el in [shape, qr, barcode] {
+        let a = raster(el, doc), b = raster(el.rotated(to: 90, in: doc), doc)
+        check(b.w == a.h && b.h == a.w, "\(el.kind) box swaps sides")
+        var same = 0
+        for y in 0..<b.h { for x in 0..<b.w where b.px[y * b.w + x] == a.px[(a.h - 1 - x) * a.w + y] { same += 1 } }
+        // Curved and slanted edges may round differently.
+        check(Double(same) >= Double(b.px.count) * (el.kind == .shape ? 0.98 : 1), "\(el.kind) turns clockwise")
+    }
+    // Left half black: after 90° clockwise the top half is.
+    let turned = raster(photo.rotated(to: 90, in: doc), doc)
+    check(turned.px[10 * turned.w + 30] && !turned.px[110 * turned.w + 30], "image turns clockwise")
+
+    for el in [shape, qr, barcode, photo, text] {
+        for degrees in [15, 45, 90, 137, 180, 270, 359] {
+            let r = el.rotated(to: degrees, in: doc), black = ink(r, doc)
+            let box = CGRect(x: r.x, y: r.y, width: r.dotsWidth(), height: r.dotsHeight())
+            check(black.count > 100 && box.insetBy(dx: -1, dy: -1).contains(black.box), "\(el.kind) \(degrees)° stays in its box")
+            check(r.x >= 0 && r.y >= 0 && Int(box.maxX) <= paper.width && Int(box.maxY) <= paper.height,
+                  "\(el.kind) \(degrees)° stays on the paper")
+        }
+        var back = el
+        for _ in 0..<4 { back = back.rotated(to: back.rotation + 90, in: doc) }
+        check(abs(back.x - el.x) <= 1 && abs(back.y - el.y) <= 1 && back.size == el.size && back.width == el.width
+              && back.fontSize == el.fontSize && back.rotation == 0, "\(el.kind) four quarter turns come back")
+    }
+    for degrees in [0, 45, 90, 180, 270] {
+        checkEqual(scanQR(qr.rotated(to: degrees, in: doc), doc), qr.text, "QR code scans at \(degrees)°")
+    }
+
+    // Too large for the new direction: made smaller, and again from the original.
+    var wide = LabelElement(shape: .rectangle, filled: false)
+    (wide.x, wide.y, wide.size, wide.imageAspect) = (0, 0, 304, 0.2)
+    let up = wide.rotated(to: 90, in: doc)
+    check(up.dotsHeight() <= paper.height && up.dotsHeight() > paper.height - 8, "shrinks just enough")
+    checkEqual(wide.rotated(to: 180, in: doc).size, 304, "no shrinking where it fits")
+
+    // Long text wraps at the paper's length in its direction.
+    let long = LabelElement(kind: .text, x: 100, y: 20, text: String(repeating: "很長的文字", count: 8), fontSize: 24)
+    let column = long.rotated(to: 90, in: doc)
+    check(column.hasAutoWrap && column.dotsHeight() <= paper.height, "turned text wraps on the paper")
+    checkEqual(column.rotated(to: 0, in: doc).width, 0, "automatic wrapping comes back upright")
+
+    var fixed = long
+    fixed.width = LabelElement.autoWrap(rotation: 90, in: doc)
+    checkEqual(fixed.rotated(to: 90, in: doc).rotated(to: 0, in: doc).width, fixed.width, "a chosen width is not automatic")
+
+    // Turning upright is limited by the paper too.
+    var tall = LabelElement(shape: .rectangle, filled: true)
+    (tall.rotation, tall.size, tall.imageAspect) = (90, 100, 2.8)
+    let upright = tall.rotated(to: 0, in: doc)
+    check(upright.dotsHeight() <= paper.height && upright.dotsWidth() <= paper.width, "turning upright fits the paper")
+    let columnAgain = column.rotated(to: 0, in: doc)
+    check(columnAgain.y + columnAgain.dotsHeight(printableWidth: paper.width) <= paper.height, "upright text fits the paper")
+
+    // A new crop of a turned picture: same scale, what stays visible stays put.
+    let source = ImageEditing.decode(makePNG(200, 100) { x, _ in x < 100 ? 0 : 255 })!
+    var draft = LabelElement(kind: .image)
+    draft.imageSource = Data([1])
+    var placed = ImageEditing.finish(draft, picture: source, original: nil, in: doc)!
+    placed.size = 160
+    placed = placed.rotated(to: 90, in: doc)
+    (placed.x, placed.y) = (60, 40)
+    var half = placed
+    half.imageCrop = CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
+    let cropped = ImageEditing.finish(half, picture: source, original: placed, in: doc)!
+    checkEqual([cropped.x, cropped.y, cropped.dotsWidth(), cropped.dotsHeight()], [60, 120, 80, 80], "turned crop stays put")
+
+    var narrow = LabelDocument()
+    (narrow.widthMM, narrow.heightMM) = (20, 100)
+    let page = LabelRenderer.contentSize(narrow)
+    var strip = LabelElement(kind: .image, size: 80)
+    (strip.imageSource, strip.imageAspect, strip.rotation) = (Data([1]), 2, 90)
+    var slice = strip
+    slice.imageCrop = CGRect(x: 0.4, y: 0, width: 0.05, height: 1)
+    let portrait = ImageEditing.decode(makePNG(100, 200) { _, _ in 0 })!
+    let sliced = ImageEditing.finish(slice, picture: portrait, original: strip, in: narrow)!
+    check(sliced.dotsWidth() <= page.width && sliced.dotsHeight() <= page.height, "a thin turned crop fits the paper")
+
+    // Grabbing the handle of a picture longer than the paper is wide.
+    var roll = LabelElement(kind: .image, x: 0, y: 0, size: 500)
+    (roll.imageAspect, roll.rotation) = (0.5, 90)
+    checkEqual(CanvasResize.preview(base: roll, translation: .zero, scale: 1, printableWidth: 320, paperHeight: 800)?.size,
+               500, "no jump when grabbed")
+
+    // The resize handle keeps the turned box on the paper.
+    for el in [shape, qr, photo, text] {
+        for degrees in [30, 90, 200] {
+            var r = el.rotated(to: degrees, in: doc)
+            let p = CanvasResize.preview(base: r, translation: CGSize(width: 900, height: 700), scale: 1,
+                                         printableWidth: 304, paperHeight: 240)!
+            (r.fontSize, r.size) = (p.fontSize, p.size)
+            if r.kind == .text { r.width = p.wrapWidth }
+            check(r.x + r.dotsWidth() <= 304 && r.y + r.dotsHeight() <= 240, "\(el.kind) \(degrees)° resize stays on paper")
+        }
+    }
+
+    // Rotation handle: from above the middle, clockwise on screen.
+    func dragged(_ el: LabelElement, _ degrees: Double, stepped: Bool = false) -> Int {
+        let a = degrees * .pi / 180
+        return el.rotationForDrag(from: CGPoint(x: 100, y: 40), to: CGPoint(x: 100 + 90 * sin(a), y: 100 - 90 * cos(a)),
+                                  stepped: stepped, around: CGPoint(x: 100, y: 100))
+    }
+    checkEqual(dragged(qr, 0), 0, "grabbing does not turn")
+    let tilted = qr.rotated(to: 88, in: doc), knob = CGPoint(x: 100, y: 10)
+    checkEqual(tilted.rotationForDrag(from: knob, to: knob, stepped: true, around: CGPoint(x: 100, y: 100)), 88,
+               "a click does not snap")
+    checkEqual(dragged(qr, 30), 30, "clockwise drag")
+    checkEqual(dragged(qr, -30), 330, "counterclockwise drag")
+    checkEqual(dragged(qr, 87), 90, "sticks near a quarter turn")
+    checkEqual(dragged(qr, 230), 230, "past the lower half")
+    checkEqual(dragged(qr, 38, stepped: true), 45, "15° steps")
+    checkEqual(dragged(qr.rotated(to: 350, in: doc), 20), 10, "continues from the current angle")
+
+    // Files.
+    checkEqual(LabelElement.normalizedRotation(-90), 270, "negative angles")
+    doc.elements = [qr.rotated(to: 30, in: doc)]
+    let data = try! BoardFile.encode(BoardSet(document: doc))
+    check(String(decoding: data, as: UTF8.self).contains("\"version\":2"), "rotation needs version 2")
+    checkEqual(try! BoardFile.decode(data).document, doc, "rotation round trip")
+}
+
 // MARK: - Boards, file format and session tests
 
 private func testBoards() {
@@ -782,6 +947,7 @@ struct P1LabelUnitTests {
         testTextStyle()
         testSavedPaper()
         testShapes()
+        testRotation()
         testBoards()
         testBoardFile()
         testBoardSession()

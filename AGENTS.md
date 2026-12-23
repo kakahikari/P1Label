@@ -29,7 +29,11 @@
   `BoardFile.currentVersion`；数值字段要在 `sanitized` 里限制范围（坏文件会让 app 每次启动都崩溃）。
 - `P1Label/Sources/LabelShapes.swift` — 内置几何图形（`ShapeKind`）。画布与打印填充同一条路径；空心线条
   完全画在框内，线宽不会让图形超出选框。宽 = `size`，高 = `size × imageAspect`（与图片共用缩放逻辑）。
-  含图形的文件写成 version 2，其余仍写 version 1，旧版 app 可继续打开。
+  含图形或旋转的文件写成 version 2，其余仍写 version 1，旧版 app 可继续打开。
+- `P1Label/Sources/ElementRotation.swift` — 旋转。`rotation` 为顺时针角度，绕内容中心；元素的
+  x/y/`dotsWidth`/`dotsHeight` 是旋转后内容的**直立外框**，所以吸附、对齐、框选、纸边限制不用关心角度。
+  旋转前的尺寸用 `contentSize`。90° 倍数逐点对应；图片在 `imageBitmap` 里先转灰度再转黑白点。
+  未旋转的元素必须保持打印字节不变。
 - `P1Label/Sources/BoardBar.swift` — 画布上方的画版标签列，纯界面。
 - `P1Label/Sources/MainWindow.swift` — 主窗口骨架：48pt 顶栏 + 44pt 工具栏 + 画布区 +
   280(240–340)pt 检查器 + 32pt 状态条；设备/纸张配置在 308pt popover 卡片。

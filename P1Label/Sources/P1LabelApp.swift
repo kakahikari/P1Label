@@ -628,12 +628,16 @@ final class PrintModel: ObservableObject {
     /// Inspector text/position edits: write live, coalesce an idle burst into
     /// ONE history entry (typing "120" = 1 undo step, not 3).
     func editText(_ id: UUID, _ body: (inout LabelElement) -> Void) {
+        rotationBase = nil
         if pendingTextEdit?.id != id {
             commitPendingTextEdit()
             pendingTextEdit = (id, HistoryEntry(doc: doc, selection: selectedIDs))
         }
         writeRaw { d in
-            if let i = d.elements.firstIndex(where: { $0.id == id }) { body(&d.elements[i]) }
+            if let i = d.elements.firstIndex(where: { $0.id == id }) {
+                body(&d.elements[i])
+                if d.elements[i].rotation != 0 { Self.keepOnPaper(&d.elements[i], in: d) }
+            }
         }
         textEditTask?.cancel()
         textEditTask = Task { [weak self] in
@@ -648,6 +652,7 @@ final class PrintModel: ObservableObject {
     func commitPendingTextEdit() {
         textEditTask?.cancel()
         textEditTask = nil
+        rotationBase = nil
         guard let pending = pendingTextEdit else { return }
         pendingTextEdit = nil
         guard pending.baseline.doc != doc else { return }
@@ -810,12 +815,23 @@ final class PrintModel: ObservableObject {
 
     /// Inspector sliders: moves the shape back when it grows past the paper edge.
     func resizeShape(_ id: UUID, width: Int, height: Int) {
+        guard let el = element(id) else { return }
         let paper = LabelRenderer.contentSize(doc)
+        func fits(_ w: Int, _ h: Int) -> Bool {
+            let box = el.turnedBox(w, h)
+            return box.w <= paper.width && box.h <= paper.height
+        }
+        // The slider ranges only fit an upright shape: stop a turned one at the edge.
+        var (w, h) = (width, height)
+        let (w0, h0) = (el.size, el.imageHeight(width: el.size))
+        while !fits(w, h), w > w0 || h > h0 {
+            if w > w0 { w -= 1 }
+            if h > h0 { h -= 1 }
+        }
         editText(id) {
-            $0.size = width
-            $0.imageAspect = Double(height) / Double(max(width, 1))
-            $0.x = max(0, min($0.x, paper.width - width))
-            $0.y = max(0, min($0.y, paper.height - height))
+            $0.size = w
+            $0.imageAspect = Double(h) / Double(max(w, 1))
+            Self.keepOnPaper(&$0, in: doc)
         }
     }
 
@@ -851,14 +867,13 @@ final class PrintModel: ObservableObject {
     /// picker reflects it. Hand edits to width/height afterwards demote the
     /// document to "自定义" (presetID = nil).
     func applyPreset(_ p: PaperPreset) {
-        mutate { d in
+        changePaper { d in
             d.presetID = p.id
             d.widthMM = p.widthMM
             d.heightMM = p.heightMM
             d.leftPadDots = p.leftPadDots
             d.isDieCut = p.isDieCut
             d.gapLenMM = p.gapLenMM
-            Self.clampedIntoPaper(&d)
         }
     }
 
@@ -873,10 +888,7 @@ final class PrintModel: ObservableObject {
     }
 
     func applySavedPaper(_ paper: SavedPaper) {
-        mutate { d in
-            paper.apply(to: &d)
-            Self.clampedIntoPaper(&d)
-        }
+        changePaper { paper.apply(to: &$0) }
     }
 
     /// Name the current paper setup. An existing name is replaced after asking,
@@ -924,8 +936,19 @@ final class PrintModel: ObservableObject {
 
     /// Hand edits to paper geometry demote to 自定义 and re-clamp elements.
     func editPaper(_ body: (inout LabelDocument) -> Void) {
+        changePaper(body)
+    }
+
+    private func changePaper(_ body: (inout LabelDocument) -> Void) {
         mutate { d in
+            let old = LabelRenderer.contentSize(d)
             body(&d)
+            if LabelRenderer.contentSize(d) != old {
+                // Upright automatic text follows the paper by itself, turned text not.
+                for i in d.elements.indices where d.elements[i].rotation != 0 && d.elements[i].hasAutoWrap {
+                    d.elements[i].setWrapWidth(0, in: d)
+                }
+            }
             Self.clampedIntoPaper(&d)
         }
     }
@@ -941,6 +964,36 @@ final class PrintModel: ObservableObject {
             let maxY = max(0, hDots - el.dotsHeight(printableWidth: printable))
             d.elements[i].x = max(0, min(el.x, maxX))
             d.elements[i].y = max(0, min(el.y, maxY))
+        }
+    }
+
+    private static func keepOnPaper(_ el: inout LabelElement, in d: LabelDocument) {
+        let printable = LabelRenderer.paperWidthDots(d)
+        let paper = LabelRenderer.contentSize(d)
+        el.x = max(0, min(el.x, paper.width - el.dotsWidth(printableWidth: printable)))
+        el.y = max(0, min(el.y, paper.height - el.dotsHeight(printableWidth: printable)))
+    }
+
+    // MARK: Rotation
+
+    /// The element before the current run of rotation edits, see `rotated(to:in:)`.
+    private var rotationBase: LabelElement?
+
+    /// Inspector slider and field; one undo step per run, like other sliders.
+    func rotate(_ id: UUID, to degrees: Int) {
+        guard let current = element(id) else { return }
+        if pendingTextEdit != nil, rotationBase?.id != id { commitPendingTextEdit() }
+        let base = rotationBase ?? current
+        editText(id) { [doc] in $0 = base.rotated(to: degrees, in: doc) }
+        rotationBase = base
+    }
+
+    /// Quarter-turn buttons: every selected element around its own middle.
+    func rotateSelection(by degrees: Int) {
+        mutate { d in
+            for i in d.elements.indices where selectedIDs.contains(d.elements[i].id) {
+                d.elements[i] = d.elements[i].rotated(to: d.elements[i].rotation + degrees, in: d)
+            }
         }
     }
 
@@ -1051,7 +1104,10 @@ final class PrintModel: ObservableObject {
         inlineEditingID = nil
         guard let new else { return }
         mutate { d in
-            if let i = d.elements.firstIndex(where: { $0.id == id }) { d.elements[i].text = new }
+            if let i = d.elements.firstIndex(where: { $0.id == id }) {
+                d.elements[i].text = new
+                if d.elements[i].rotation != 0 { Self.keepOnPaper(&d.elements[i], in: d) }
+            }
         }
     }
 

@@ -66,9 +66,11 @@ enum CanvasResize {
     static let maxCodeSize: Int = 160
     static let minWrapWidth: Int = 32
     /// Images are bounded by the paper, not by the QR/barcode range. Tall
-    /// pictures may get narrower than 8 dots, or they would not fit its height.
-    static func minImageWidth(aspect: Double, paperHeight: Int) -> Int {
-        max(1, min(8, Int(Double(paperHeight) / 2 / max(aspect, 0.001))))
+    /// pictures may get narrower than 8 dots, or they would not fit its height
+    /// (turned ones: its shorter side).
+    static func minImageWidth(aspect: Double, turned: Bool, paper: (width: Int, height: Int)) -> Int {
+        let length = turned ? min(paper.width, paper.height) : paper.height
+        return max(1, min(8, Int(Double(length) / 2 / max(aspect, 0.001))))
     }
     static let maxImageWidth: Int = LabelDocument.paperWidthDots
 
@@ -138,7 +140,7 @@ enum CanvasResize {
             max(minWrapWidth, Int((baseWrap * (fs / fs0)).rounded()))
         }
         let finalWrap = { (fs: CGFloat) -> Int in
-            min(solveWrap(fs), Int(fitW.rounded()))
+            base.rotation == 0 ? min(solveWrap(fs), Int(fitW.rounded())) : solveWrap(fs)
         }
         let box = { (fs: CGFloat) -> (w: Int, h: Int) in
             let wp = solveWrap(fs)
@@ -156,7 +158,8 @@ enum CanvasResize {
         var fsMin = minFontSize
         if wraps { fsMin = max(fsMin, fs0 * CGFloat(minWrapWidth) / baseWrap) }
         var fsMax = maxFontSize
-        if wraps { fsMax = min(fsMax, fs0 * fitW / baseWrap) }
+        // Turned text runs in another direction: only its box is limited, below.
+        if wraps, base.rotation == 0 { fsMax = min(fsMax, fs0 * fitW / baseWrap) }
         guard fsMin <= fsMax else { return nil }
 
         var fs = min(max(fs0 * rawRatio, fsMin), fsMax)
@@ -218,18 +221,22 @@ enum CanvasResize {
                                     fitH: CGFloat) -> Preview {
         let p0 = CGFloat(max(base.size, 1))
         let isImage = base.kind == .image || base.kind == .shape   // sized the same way
-        let minSize = isImage ? minImageWidth(aspect: base.imageAspect, paperHeight: Int(fitH)) : minCodeSize
-        let maxSize = isImage ? maxImageWidth : maxCodeSize
+        let minSize = isImage ? minImageWidth(aspect: base.imageAspect, turned: base.rotation != 0,
+                                              paper: (Int(fitW), Int(fitH))) : minCodeSize
+        // A turned picture may run along the longer side of the paper; its box is
+        // limited below. A smaller cap would make it jump when grabbed.
+        let maxSize = !isImage ? maxCodeSize
+            : base.rotation == 0 ? maxImageWidth : max(maxImageWidth, Int(fitW + fitH))
         let minSide = CGFloat(minSize)
         let maxSide = CGFloat(maxSize)
 
         let box = { (side: CGFloat) -> (w: Int, h: Int) in
             let sz = Int(side.rounded())
-            if isImage { return (sz, base.imageHeight(width: sz)) }
+            if isImage { return base.turnedBox(sz, base.imageHeight(width: sz)) }
             let w = base.kind == .qr
                 ? sz
                 : LabelRenderer.barcodeWidth(text: base.text, height: sz)
-            return (w, sz)
+            return base.turnedBox(w, sz)
         }
 
         var side = min(max(p0 * rawRatio, minSide), maxSide)

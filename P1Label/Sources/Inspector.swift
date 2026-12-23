@@ -147,6 +147,7 @@ struct InspectorPanel: View {
                 case .image: imageFields(id, el)
                 case .shape: shapeFields(id, el)
                 }
+                rotationRows(id, el)
                 positionRow(id, el)
                 alignRow
             }
@@ -254,9 +255,9 @@ struct InspectorPanel: View {
     @ViewBuilder
     private func imageFields(_ id: UUID, _ el: LabelElement) -> some View {
         let lower = CanvasResize.minImageWidth(
-            aspect: el.imageAspect, paperHeight: LabelRenderer.contentSize(model.doc).height)
+            aspect: el.imageAspect, turned: el.rotation != 0, paper: LabelRenderer.contentSize(model.doc))
         // A Slider needs a non-empty range even when only one width fits.
-        let range = lower...max(lower + 1, ImageEditing.maxWidth(aspect: el.imageAspect, in: model.doc))
+        let range = lower...max(lower + 1, ImageEditing.maxWidth(aspect: el.imageAspect, turn: el.turn, in: model.doc))
         PillButton(L.editImageButton) { model.editImage(id) }
         HStack(spacing: 8) {
             RowLabel(L.width, width: labelWidth)
@@ -311,6 +312,33 @@ struct InspectorPanel: View {
             Slider(value: Binding(get: { Double(value) }, set: { set(Int($0.rounded())) }),
                    in: Double(range.lowerBound)...Double(range.upperBound)).tint(Design.accent)
             valueBox("\(value)", width: 44)
+        }
+    }
+
+    @ViewBuilder
+    private func rotationRows(_ id: UUID, _ el: LabelElement) -> some View {
+        let degrees = Binding(get: { model.element(id)?.rotation ?? el.rotation },
+                              set: { model.rotate(id, to: $0) })
+        HStack(spacing: 8) {
+            RowLabel(L.rotation, width: labelWidth)
+            quarterTurnButtons
+            Slider(value: Binding(get: { Double(degrees.wrappedValue) },
+                                  set: { degrees.wrappedValue = min(355, Int(($0 / 5).rounded()) * 5) }),
+                   in: 0...359).tint(Design.accent)
+            PercentField(value: degrees, range: 0...359, unit: "°").frame(width: 48)
+        }
+        if !el.isQuarterTurn, el.kind == .qr || el.kind == .barcode {
+            Text(L.tiltedCodeHint)
+                .font(.designCaption)
+                .foregroundStyle(Design.stateWarn)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var quarterTurnButtons: some View {
+        HStack(spacing: 4) {
+            miniIconButton("rotate.left", L.rotateLeft) { model.rotateSelection(by: -90) }
+            miniIconButton("rotate.right", L.rotateRight) { model.rotateSelection(by: 90) }
         }
     }
 
@@ -379,6 +407,10 @@ struct InspectorPanel: View {
                 .font(.designTitle)
                 .foregroundStyle(Design.textPrimary)
             alignRow
+            HStack(spacing: 8) {
+                RowLabel(L.rotation, width: labelWidth)
+                quarterTurnButtons
+            }
             if model.selectedIDs.count >= 3 {
                 HStack(spacing: 8) {
                     RowLabel(L.distribute, width: labelWidth)
@@ -502,8 +534,14 @@ struct InspectorPanel: View {
 
     private func bindWrapWidth(_ id: UUID, _ el: LabelElement) -> Binding<Int> {
         Binding(
-            get: { model.element(id)?.width ?? el.width },
-            set: { newWidth in model.editText(id) { $0.width = newWidth } }
+            get: {
+                let now = model.element(id) ?? el
+                return now.hasAutoWrap ? 0 : now.width
+            },
+            set: { newWidth in
+                let doc = model.doc
+                model.editText(id) { $0.setWrapWidth(newWidth, in: doc) }
+            }
         )
     }
 
@@ -533,11 +571,12 @@ struct InspectorPanel: View {
             get: { Double(model.element(id)?.size ?? el.size) },
             set: { newSize in
                 let paper = LabelRenderer.contentSize(model.doc)
-                let size = min(Int(newSize.rounded()), ImageEditing.maxWidth(aspect: el.imageAspect, in: model.doc))
+                let size = min(Int(newSize.rounded()), ImageEditing.maxWidth(aspect: el.imageAspect, turn: el.turn,
+                                                                               in: model.doc))
                 model.editText(id) {
                     $0.size = size
-                    $0.x = max(0, min($0.x, paper.width - size))
-                    $0.y = max(0, min($0.y, paper.height - $0.imageHeight(width: size)))
+                    $0.x = max(0, min($0.x, paper.width - $0.dotsWidth()))
+                    $0.y = max(0, min($0.y, paper.height - $0.dotsHeight()))
                 }
             }
         )

@@ -201,6 +201,14 @@ enum L {
     static var imageLineArt: String { s("线条（纯黑白）", "線條（純黑白）", "Line art (solid)") }
     static var brightness: String { s("亮度", "亮度", "Light") }
     static var auto: String { s("自动", "自動", "Auto") }
+    static var rotation: String { s("旋转", "旋轉", "Rotate") }
+    static var rotateLeft: String { s("向左旋转 90°", "向左旋轉 90°", "Rotate 90° left") }
+    static var rotateRight: String { s("向右旋转 90°", "向右旋轉 90°", "Rotate 90° right") }
+    static var tiltedCodeHint: String {
+        s("斜放可能扫不出来，建议转成 90° 的倍数，或打印后先试扫",
+          "斜放可能掃不出來，建議轉成 90° 的倍數，或列印後先試掃",
+          "A tilted code may not scan. Use a multiple of 90°, or test a print first.")
+    }
     static var position: String { s("位置", "位置", "Position") }
     static var align: String { s("对齐", "對齊", "Align") }
     static var alignLeft: String { s("左对齐", "靠左對齊", "Align left") }

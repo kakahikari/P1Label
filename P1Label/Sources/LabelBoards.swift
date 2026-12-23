@@ -118,7 +118,7 @@ struct BoardSet: Equatable {
 // MARK: - File format
 
 private extension LabelElement {
-    var needsFileVersion2: Bool { kind == .shape }
+    var needsFileVersion2: Bool { kind == .shape || rotation != 0 }
 }
 
 enum BoardFileError: LocalizedError {
@@ -135,7 +135,7 @@ enum BoardFileError: LocalizedError {
 /// On-disk layout of a .p1label file.
 struct BoardFile: Codable {
     static let fileExtension = "p1label"
-    /// 2 = has shapes. Written only when needed, so that other files still open
+    /// 2 = has shapes or rotated elements. Written only when needed, so that other files still open
     /// in version 1 apps.
     static let currentVersion = 2
     private static let formatName = "p1label"

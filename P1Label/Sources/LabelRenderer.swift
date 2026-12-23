@@ -56,6 +56,10 @@ struct LabelElement: Identifiable, Equatable, Codable {
     var textHeight: Int = 100
     var size: Int = 96           // QR side / barcode height / image, shape width in dots
     var width: Int = 0           // text wrap width in dots; 0 = to paper edge
+    /// Clockwise, 0..<360. See ElementRotation.swift.
+    var rotation: Int = 0
+    /// Turned text only: `width` was chosen automatically, see `autoWrap`.
+    var autoWidth: Bool = false
     /// 图层显隐（设计规格 v2 §5.6）：隐藏元素不参与打印与命中测试。
     var hidden: Bool = false
     /// 二维码纠错等级 L/M/Q/H（渲染侧参数，不动协议）；nil = 默认 M。
@@ -94,6 +98,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
         case imageData, imageAspect, dither, brightness
         case imageSource, imageCrop, imageCutout, imageFullWidth
         case shape, shapeFilled, shapeLine
+        case rotation, autoWidth
     }
 
     init(kind: Kind, x: Int = 4, y: Int = 4, text: String = "", fontSize: CGFloat = 24,
@@ -130,6 +135,8 @@ struct LabelElement: Identifiable, Equatable, Codable {
         imageCutout = try c.decodeIfPresent(Bool.self, forKey: .imageCutout) ?? false
         imageFullWidth = (try c.decodeIfPresent(Double.self, forKey: .imageFullWidth))
             .map { min(max($0, 1), Self.maxImageDots / Double(ImageEditing.minCrop) * 2) }
+        rotation = Self.normalizedRotation(try c.decodeIfPresent(Int.self, forKey: .rotation) ?? 0)
+        autoWidth = try c.decodeIfPresent(Bool.self, forKey: .autoWidth) ?? false
         shape = try c.decodeIfPresent(ShapeKind.self, forKey: .shape) ?? .rectangle
         shapeFilled = try c.decodeIfPresent(Bool.self, forKey: .shapeFilled) ?? true
         shapeLine = Self.shapeLineRange.clamp(try c.decodeIfPresent(Int.self, forKey: .shapeLine) ?? 4)
@@ -149,23 +156,17 @@ struct LabelElement: Identifiable, Equatable, Codable {
     // that know the document pass the doc's actual printable width so auto wrap
     // and clamps match what the raster will keep.
     func dotsHeight(printableWidth: Int = LabelDocument.paperWidthDots) -> Int {
-        switch kind {
-        case .qr: return size
-        case .barcode: return size
-        case .image, .shape: return imageHeight(width: size)
-        case .text:
-            return LabelRenderer.measureText(self, width: wrapWidth(printableWidth: printableWidth)).0
-        }
+        displayHeight(fontSize: fontSize, size: size, x: x, printableWidth: printableWidth)
     }
 
     func dotsWidth(printableWidth: Int = LabelDocument.paperWidthDots) -> Int {
-        switch kind {
-        case .qr, .image, .shape: return size
-        case .barcode: return LabelRenderer.barcodeWidth(text: text, height: size)
-        case .text:
-            let w = wrapWidth(printableWidth: printableWidth)
-            return min(w, LabelRenderer.measureText(self, width: w).1)
-        }
+        displayWidth(fontSize: fontSize, size: size, x: x, printableWidth: printableWidth)
+    }
+
+    /// Size before rotation.
+    func contentSize(printableWidth: Int) -> (w: Int, h: Int) {
+        (contentWidth(fontSize: fontSize, size: size, x: x, width: width, printableWidth: printableWidth),
+         contentHeight(fontSize: fontSize, size: size, x: x, width: width, printableWidth: printableWidth))
     }
 
     func wrapWidth(printableWidth: Int = LabelDocument.paperWidthDots) -> Int {
@@ -178,7 +179,8 @@ struct LabelElement: Identifiable, Equatable, Codable {
         if w > 0 { return w }
         // bucket auto width to 16-dot steps: x changes every frame while dragging,
         // and an exact width would defeat the CoreText measurement cache
-        let raw = max(32, printableWidth - xPos - 8)
+        // Turned text has its real auto width in `width`, see LabelElement.autoWrap.
+        let raw = max(32, printableWidth - (rotation == 0 ? xPos : 0) - 8)
         return max(32, (raw / 16) * 16)
     }
 
@@ -187,6 +189,21 @@ struct LabelElement: Identifiable, Equatable, Codable {
     // previews its pending value without touching the document.
     func displayWidth(fontSize: CGFloat, size: Int, x xPos: Int, width: Int? = nil,
                       printableWidth: Int = LabelDocument.paperWidthDots) -> Int {
+        let w = contentWidth(fontSize: fontSize, size: size, x: xPos, width: width, printableWidth: printableWidth)
+        guard rotation != 0 else { return w }
+        return turnedBox(w, contentHeight(fontSize: fontSize, size: size, x: xPos, width: width,
+                                          printableWidth: printableWidth)).w
+    }
+
+    func displayHeight(fontSize: CGFloat, size: Int, x xPos: Int, width: Int? = nil,
+                       printableWidth: Int = LabelDocument.paperWidthDots) -> Int {
+        let h = contentHeight(fontSize: fontSize, size: size, x: xPos, width: width, printableWidth: printableWidth)
+        guard rotation != 0 else { return h }
+        return turnedBox(contentWidth(fontSize: fontSize, size: size, x: xPos, width: width,
+                                      printableWidth: printableWidth), h).h
+    }
+
+    private func contentWidth(fontSize: CGFloat, size: Int, x xPos: Int, width: Int?, printableWidth: Int) -> Int {
         switch kind {
         case .qr, .image, .shape: return size
         case .barcode: return LabelRenderer.barcodeWidth(text: text, height: size)
@@ -197,8 +214,7 @@ struct LabelElement: Identifiable, Equatable, Codable {
         }
     }
 
-    func displayHeight(fontSize: CGFloat, size: Int, x xPos: Int, width: Int? = nil,
-                       printableWidth: Int = LabelDocument.paperWidthDots) -> Int {
+    private func contentHeight(fontSize: CGFloat, size: Int, x xPos: Int, width: Int?, printableWidth: Int) -> Int {
         switch kind {
         case .qr, .barcode: return size
         case .image, .shape: return imageHeight(width: size)
@@ -327,22 +343,36 @@ enum LabelRenderer {
             let ew = el.dotsWidth(printableWidth: printable)
             let eh = el.dotsHeight(printableWidth: printable)
             // element top-left (el.x, el.y) in top-down dots → CG bottom-left rect
-            let rect = CGRect(x: CGFloat(el.x), y: CGFloat(h - el.y - eh),
+            var rect = CGRect(x: CGFloat(el.x), y: CGFloat(h - el.y - eh),
                               width: CGFloat(ew), height: CGFloat(eh))
+            // Turn the page around the middle of the box, then draw upright.
+            // Pictures come with the rotation already in their bitmap.
+            let turned = el.rotation != 0 && el.kind != .image
+            if turned {
+                let (c, s) = el.turn, size = el.contentSize(printableWidth: printable)
+                ctx.saveGState()
+                ctx.concatenate(CGAffineTransform(a: c, b: -s, c: s, d: c, tx: rect.midX, ty: rect.midY))
+                rect = CGRect(x: -CGFloat(size.w) / 2, y: -CGFloat(size.h) / 2,
+                              width: CGFloat(size.w), height: CGFloat(size.h))
+            }
+            defer { if turned { ctx.restoreGState() } }
+            // Off the dot grid: turn a finer code image, without its white box.
+            let codeScale: CGFloat = el.isQuarterTurn ? 1 : 4
             switch el.kind {
             case .text:
                 drawText(el, in: rect, ctx: ctx)
             case .qr:
-                if let qr = qrImage(text: el.text, size: el.size, correction: el.errorCorrection) {
+                if let qr = qrImage(text: el.text, size: el.size, pixelScale: codeScale,
+                                    correction: el.errorCorrection) {
                     ctx.draw(qr, in: rect)
                 }
             case .barcode:
-                if let bar = barcodeImage(text: el.text, height: el.size) {
+                if let bar = barcodeImage(text: el.text, height: el.size, pixelScale: codeScale) {
                     ctx.draw(bar, in: rect)
                 }
             case .image:
                 // Already 1-bit at print resolution: copy dots 1:1, no resampling.
-                if let img = imageBitmap(el, width: ew) {
+                if let img = imageBitmap(el, width: el.size) {
                     ctx.saveGState()
                     ctx.interpolationQuality = .none
                     ctx.draw(img, in: rect)
@@ -352,7 +382,7 @@ enum LabelRenderer {
                 ctx.saveGState()
                 ctx.translateBy(x: rect.minX, y: rect.maxY)
                 ctx.scaleBy(x: 1, y: -1)   // the path has y pointing down
-                ctx.addPath(el.shapePath(width: ew, height: eh))
+                ctx.addPath(el.shapePath(width: Int(rect.width), height: Int(rect.height)))
                 ctx.setFillColor(gray: 0, alpha: 1)
                 ctx.fillPath()
                 ctx.restoreGState()
@@ -569,43 +599,56 @@ enum LabelRenderer {
         let width: Int, height: Int
         let dither: Bool
         let brightness: Int
+        let rotation: Int
     }
     private static var imageCache: [ImageKey: CGImage] = [:]
 
     /// Pure black-on-clear bitmap, one pixel per print dot. The canvas and the
     /// print raster both draw this, so the preview shows the exact dots.
+    /// `width` is that of the upright picture; a rotated one comes back turned,
+    /// in the size of its box, because turning finished dots would garble them.
     static func imageBitmap(_ el: LabelElement, width: Int) -> CGImage? {
         guard let data = el.imageData, width > 0 else { return nil }
         let height = el.imageHeight(width: width)
         let key = ImageKey(data: data, width: width, height: height,
-                           dither: el.dither, brightness: el.brightness)
+                           dither: el.dither, brightness: el.brightness, rotation: el.rotation)
         cacheLock.lock()
         if let hit = imageCache[key] { cacheLock.unlock(); return hit }
         cacheLock.unlock()
 
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let img = CGImageSourceCreateImageAtIndex(src, 0, nil),
-              let ctx = grayContext(width: width, height: height) else { return nil }
+              let ctx = grayContext(width: el.turnedBox(width, height).w,
+                                    height: el.turnedBox(width, height).h) else { return nil }
         ctx.interpolationQuality = .high
-        ctx.draw(img, in: CGRect(x: 0, y: 0, width: width, height: height))
+        if el.rotation == 0 {
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: width, height: height))
+        } else {
+            let (c, s) = el.turn
+            ctx.concatenate(CGAffineTransform(a: c, b: -s, c: s, d: c,
+                                              tx: CGFloat(ctx.width) / 2, ty: CGFloat(ctx.height) / 2))
+            ctx.draw(img, in: CGRect(x: -CGFloat(width) / 2, y: -CGFloat(height) / 2,
+                                     width: CGFloat(width), height: CGFloat(height)))
+        }
+        let (cols, rows) = (ctx.width, ctx.height)
         guard let base = ctx.data else { return nil }
         let px = base.assumingMemoryBound(to: UInt8.self)
 
         // Gamma rather than an offset: pure black and white stay pure, so a
         // white background never picks up stray dots.
         let gamma = pow(2, -Double(el.brightness) / 50)
-        var g = (0..<(width * height)).map { Float(pow(Double(px[$0]) / 255, gamma) * 255) }
-        for y in 0..<height {
-            for x in 0..<width {
-                let i = y * width + x
+        var g = (0..<(cols * rows)).map { Float(pow(Double(px[$0]) / 255, gamma) * 255) }
+        for y in 0..<rows {
+            for x in 0..<cols {
+                let i = y * cols + x
                 let out: Float = g[i] < 128 ? 0 : 255
                 if el.dither {   // Floyd–Steinberg error diffusion
                     let err = g[i] - out
-                    if x + 1 < width { g[i + 1] += err * 7 / 16 }
-                    if y + 1 < height {
-                        if x > 0 { g[i + width - 1] += err * 3 / 16 }
-                        g[i + width] += err * 5 / 16
-                        if x + 1 < width { g[i + width + 1] += err / 16 }
+                    if x + 1 < cols { g[i + 1] += err * 7 / 16 }
+                    if y + 1 < rows {
+                        if x > 0 { g[i + cols - 1] += err * 3 / 16 }
+                        g[i + cols] += err * 5 / 16
+                        if x + 1 < cols { g[i + cols + 1] += err / 16 }
                     }
                 }
                 px[i] = UInt8(out)

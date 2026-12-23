@@ -188,10 +188,13 @@ enum ImageEditing {
     // MARK: Element
 
     /// Largest image width (dots) whose whole picture still fits the paper.
-    static func maxWidth(aspect: Double, in doc: LabelDocument) -> Int {
+    static func maxWidth(aspect: Double, turn: (cos: CGFloat, sin: CGFloat) = (1, 0),
+                         in doc: LabelDocument) -> Int {
         let (wDots, hDots) = LabelRenderer.contentSize(doc)
-        return max(CanvasResize.minImageWidth(aspect: aspect, paperHeight: hDots),
-                   min(wDots, Int(Double(hDots) / max(aspect, 0.001))))
+        let c = Double(abs(turn.cos)), s = Double(abs(turn.sin))
+        return max(CanvasResize.minImageWidth(aspect: aspect, turned: s != 0, paper: (wDots, hDots)),
+                   min(Int(Double(wDots) / max(c + aspect * s, 0.001)),
+                       Int(Double(hDots) / max(s + aspect * c, 0.001))))
     }
 
     /// The element as it will be on the label. `draft` carries the wanted crop
@@ -218,8 +221,9 @@ enum ImageEditing {
         // A new crop keeps the printed scale, and what stays visible stays put.
         // Same limits as the resize handle and the inspector.
         func width(_ full: Double, _ crop: CGRect, _ aspect: Double) -> Int {
-            let least = CanvasResize.minImageWidth(aspect: aspect, paperHeight: LabelRenderer.contentSize(doc).height)
-            return min(max(least, Int((full * crop.width).rounded())), maxWidth(aspect: aspect, in: doc))
+            let least = CanvasResize.minImageWidth(aspect: aspect, turned: el.rotation != 0,
+                                                   paper: LabelRenderer.contentSize(doc))
+            return min(max(least, Int((full * crop.width).rounded())), maxWidth(aspect: aspect, turn: el.turn, in: doc))
         }
         var fullW = Double(old.size) / oldCrop.width
         if let known = old.imageFullWidth, width(known, oldCrop, old.imageAspect) == old.size {
@@ -230,6 +234,18 @@ enum ImageEditing {
         el.size = width(fullW, el.imageCrop, aspect)
         // Paper size, not the head's width: the paper can be narrower.
         let (wDots, hDots) = LabelRenderer.contentSize(doc)
+        guard el.rotation == 0 else {
+            // The same, along the turned axes and measured between the middles.
+            let dx = (el.imageCrop.midX - oldCrop.midX) * fullW
+            let dy = (el.imageCrop.midY - oldCrop.midY) * fullH
+            let (c, s) = el.turn
+            let midX = CGFloat(old.x) + CGFloat(old.dotsWidth()) / 2 + dx * c - dy * s
+            let midY = CGFloat(old.y) + CGFloat(old.dotsHeight()) / 2 + dx * s + dy * c
+            let (boxW, boxH) = (el.dotsWidth(), el.dotsHeight())
+            el.x = max(0, min(Int((midX - CGFloat(boxW) / 2).rounded()), wDots - boxW))
+            el.y = max(0, min(Int((midY - CGFloat(boxH) / 2).rounded()), hDots - boxH))
+            return el
+        }
         // Round each offset from the uncropped corner, not their difference:
         // otherwise every edit adds its own rounding error.
         func shift(_ new: CGFloat, _ old: CGFloat, _ full: Double) -> Int {

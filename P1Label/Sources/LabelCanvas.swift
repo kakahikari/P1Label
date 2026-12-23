@@ -81,6 +81,7 @@ struct LabelCanvas: View {
         case none
         case move
         case resizeCorner(Corner)
+        case rotate
         case marquee
         case pan
     }
@@ -104,6 +105,9 @@ struct LabelCanvas: View {
         var size: Int?
         /// 缩放文本时的暂定换行宽（随字号等比缩放，保持断行比例）。
         var wrapWidth: Int?
+        /// Live state of the element being rotated, and the pointer turning it.
+        var rotated: LabelElement?
+        var pointer: CGPoint = .zero
         /// Live marquee rect in viewport coordinates.
         var marquee: CGRect?
         /// Pan base offset (viewport coords of the paper at gesture start).
@@ -339,6 +343,12 @@ struct LabelCanvas: View {
         }
     }
 
+    /// `el`, or its live state while it is being rotated.
+    private func live(_ el: LabelElement) -> LabelElement {
+        if let r = drag?.rotated, r.id == el.id { return r }
+        return el
+    }
+
     /// All elements except the ones being live-dragged (otherwise they would
     /// ghost underneath the live copies). Hidden elements are never drawn.
     private var staticElements: [LabelElement] {
@@ -346,7 +356,7 @@ struct LabelCanvas: View {
         switch d.mode {
         case .move:
             return doc.elements.filter { !$0.hidden && d.bases[$0.id] == nil }
-        case .resizeCorner:
+        case .resizeCorner, .rotate:
             return doc.elements.filter { !$0.hidden && $0.id != d.primary?.id }
         default:
             return doc.elements.filter { !$0.hidden }
@@ -489,7 +499,14 @@ struct LabelCanvas: View {
         if hypot(point.x - handle.x, point.y - handle.y) <= 14 {
             return .resizeCorner(.bottomRight)
         }
+        let knob = rotateKnob(rect)
+        if hypot(point.x - knob.x, point.y - knob.y) <= 11 { return .rotate }
         return nil
+    }
+
+    /// Rotation handle above the selection frame, in viewport coordinates.
+    private func rotateKnob(_ rect: CGRect) -> CGPoint {
+        CGPoint(x: rect.midX, y: rect.minY - 24)
     }
 
     private func setSelection(_ ids: Set<UUID>, primary: UUID?) {
@@ -569,6 +586,14 @@ struct LabelCanvas: View {
             d.fontSize = preview.fontSize
             d.size = preview.size
             d.wrapWidth = preview.wrapWidth
+        case .rotate:
+            guard let base = d.primary else { break }
+            let rect = viewportRect(base, s: s, x: base.x, y: base.y, fontSize: base.fontSize,
+                                    size: base.size, width: base.width)
+            let degrees = base.rotationForDrag(from: d.start, to: g.location, stepped: isShiftDown,
+                                               around: CGPoint(x: rect.midX, y: rect.midY))
+            d.rotated = base.rotated(to: degrees, in: doc)
+            d.pointer = g.location
         case .marquee:
             d.marquee = CGRect(x: min(d.start.x, g.location.x),
                                y: min(d.start.y, g.location.y),
@@ -610,10 +635,10 @@ struct LabelCanvas: View {
             if let fs = d.fontSize, abs(fs - base.fontSize) > 0.01 {
                 newDoc.elements[idx].fontSize = fs
                 // 换行宽随字号一起提交（保持断行比例）；自动宽度借此物化。
-                if let w = d.wrapWidth { newDoc.elements[idx].width = w }
+                if let w = d.wrapWidth { newDoc.elements[idx].setWrapWidth(w, in: doc) }
                 changed = true
             } else if base.width > 0, let w = d.wrapWidth, w != base.width {
-                newDoc.elements[idx].width = w
+                newDoc.elements[idx].setWrapWidth(w, in: doc)
                 changed = true
             }
             if let sz = d.size, sz != base.size {
@@ -621,6 +646,11 @@ struct LabelCanvas: View {
                 changed = true
             }
             if changed, newDoc != doc { doc = newDoc }
+        case .rotate:
+            guard let el = d.rotated, let idx = doc.elements.firstIndex(where: { $0.id == el.id }) else { return }
+            var newDoc = doc
+            newDoc.elements[idx] = el
+            if newDoc != doc { doc = newDoc }
         case .marquee:
             let moved = d.marquee.map { hypot($0.width, $0.height) } ?? 0
             if moved < 3 {
@@ -663,7 +693,11 @@ struct LabelCanvas: View {
             // Keep tiny/empty elements grabbable.
             if rect.width < 12 { rect = rect.insetBy(dx: -(12 - rect.width) / 2, dy: 0) }
             if rect.height < 12 { rect = rect.insetBy(dx: 0, dy: -(12 - rect.height) / 2) }
-            if rect.contains(point) { return el }
+            guard rect.contains(point) else { continue }
+            // The corners of the box around a turned element are empty.
+            if el.rotation == 0 || el.contentContains(
+                CGPoint(x: (point.x - rect.midX) / s, y: (point.y - rect.midY) / s),
+                margin: 6 / s, printableWidth: printableWidth) { return el }
         }
         return nil
     }
@@ -777,6 +811,12 @@ struct LabelCanvas: View {
                                            size: eff.size, width: eff.width, s: s,
                                            printableWidth: printableWidth, into: &ctx)
                 }
+            case .rotate:
+                if let el = d.rotated ?? d.primary {
+                    ElementsCanvas.drawOne(el, x: el.x, y: el.y, fontSize: el.fontSize,
+                                           size: el.size, width: el.width, s: s,
+                                           printableWidth: printableWidth, into: &ctx)
+                }
             default:
                 break
             }
@@ -796,7 +836,7 @@ struct LabelCanvas: View {
             }
             guard !selection.isEmpty, drag?.mode != .marquee else { return }
             for id in selection {
-                guard let el = doc.elements.first(where: { $0.id == id }) else { continue }
+                guard let el = doc.elements.first(where: { $0.id == id }).map(live) else { continue }
                 let eff = effective(el)
                 let rect = viewportRect(el, s: s, x: eff.x, y: eff.y,
                                         fontSize: eff.fontSize, size: eff.size, width: eff.width)
@@ -816,6 +856,21 @@ struct LabelCanvas: View {
     private func drawPrimaryHandles(_ rect: CGRect,
                                     into ctx: inout GraphicsContext) {
         ctx.stroke(Path(rect), with: .color(Design.accent), lineWidth: 1.2)
+        // Rotation handle; while turning it stays under the pointer.
+        var knob = rotateKnob(rect), stem = CGPoint(x: rect.midX, y: rect.minY)
+        if let d = drag, let el = d.rotated {
+            knob = d.pointer
+            stem = CGPoint(x: rect.midX, y: rect.midY)
+            ctx.draw(Text("\(el.rotation)°").font(.designValue).foregroundColor(Design.accent),
+                     at: CGPoint(x: knob.x + 24, y: knob.y))
+        }
+        var line = Path()
+        line.move(to: stem)
+        line.addLine(to: knob)
+        ctx.stroke(line, with: .color(Design.accent), lineWidth: 1.2)
+        let dot = Path(ellipseIn: CGRect(x: knob.x - 6, y: knob.y - 6, width: 12, height: 12))
+        ctx.fill(dot, with: .color(.white))
+        ctx.stroke(dot, with: .color(Design.accent), lineWidth: 1.2)
         let handle = CGRect(x: rect.maxX - 6, y: rect.maxY - 6, width: 12, height: 12)
         let path = Path(roundedRect: handle, cornerRadius: 2.5)
         ctx.fill(path, with: .color(.white))
@@ -830,7 +885,7 @@ struct LabelCanvas: View {
         ZStack(alignment: .topLeading) {
             if model.inlineEditingID == nil,
                let id = primaryID,
-               let el = doc.elements.first(where: { $0.id == id }) {
+               let el = doc.elements.first(where: { $0.id == id }).map(live) {
                 let eff = effective(el)
                 let rect = viewportRect(el, s: s, x: eff.x, y: eff.y,
                                         fontSize: eff.fontSize, size: eff.size, width: eff.width)
@@ -865,7 +920,11 @@ struct LabelCanvas: View {
     private func inlineEditor(s: CGFloat) -> some View {
         if let id = model.inlineEditingID,
            let el = doc.elements.first(where: { $0.id == id }) {
-            let rect = elementRect(el, s: s)
+            // Typed upright; a turned text keeps its middle.
+            let box = elementRect(el, s: s), content = el.contentSize(printableWidth: printableWidth)
+            let size = CGSize(width: max(CGFloat(content.w) * s, 60), height: max(CGFloat(content.h) * s, 24))
+            let rect = el.rotation == 0 ? box : CGRect(x: box.midX - size.width / 2, y: box.midY - size.height / 2,
+                                                       width: size.width, height: size.height)
             TextField("", text: $model.inlineDraft, onCommit: {
                 model.endInlineEdit(commit: model.inlineDraft)
             })
@@ -976,8 +1035,18 @@ private struct ElementsCanvas: View, Equatable {
                                          printableWidth: printableWidth)) * s
         let eh = CGFloat(el.displayHeight(fontSize: fontSize, size: size, x: x, width: width,
                                           printableWidth: printableWidth)) * s
-        let rect = CGRect(x: CGFloat(x) * s, y: CGFloat(y) * s,
+        var rect = CGRect(x: CGFloat(x) * s, y: CGFloat(y) * s,
                           width: ew, height: eh)
+        var ctx = ctx   // a copy: the rotation ends with this element
+        if el.rotation != 0, el.kind != .image {   // a picture's bitmap is already turned
+            var live = el
+            (live.x, live.fontSize, live.size, live.width) = (x, fontSize, size, width)
+            let content = live.contentSize(printableWidth: printableWidth)
+            ctx.translateBy(x: rect.midX, y: rect.midY)
+            ctx.rotate(by: .degrees(Double(el.rotation)))
+            rect = CGRect(x: -CGFloat(content.w) * s / 2, y: -CGFloat(content.h) * s / 2,
+                          width: CGFloat(content.w) * s, height: CGFloat(content.h) * s)
+        }
         switch el.kind {
         case .text:
             // G4（预览=打印）：文本用 CoreText 同款 framesetter 预渲染位图，
