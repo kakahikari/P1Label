@@ -36,6 +36,9 @@
   x/y/`dotsWidth`/`dotsHeight` 是旋轉後內容的**直立外框**，所以吸附、對齊、框選、紙邊限制不用管角度。
   旋轉前的尺寸用 `contentSize`。90° 倍數逐點對應；圖片在 `imageBitmap` 裡先轉灰階再轉黑白點。
   未旋轉的元素必須保持列印位元組不變。
+- `P1Label/Sources/ImageSpan.swift` — 一張圖片跨多張標籤。先把整張圖轉成黑白點再依可列印範圍切開，
+  不要改成各張分別轉網點，接縫會看得出來。每張標籤是一般圖片元素（`dither = false`、不存原圖）。
+  新增多個畫版無法靠各畫版的復原堆疊還原，由 `PrintModel.SpanStep` 整組復原/重做。
 - `P1Label/Sources/BoardBar.swift` — 畫布上方的畫版標籤列，純介面。
 - `P1Label/Sources/MainWindow.swift` — 主視窗骨架：48pt 頂部列 + 44pt 工具列 + 畫布區 +
   280(240–340)pt 檢查器 + 32pt 狀態列；裝置/紙張設定在 308pt popover 卡片。

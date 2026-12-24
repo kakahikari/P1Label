@@ -27,6 +27,7 @@
 
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 // MARK: - Window chrome
 
@@ -257,6 +258,15 @@ struct ContentView: View {
                                     spacePanning: $model.spacePanning,
                                     snapEnabled: $model.snapEnabled)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            // An image file dropped on the canvas: same as the Image button.
+                            .dropDestination(for: URL.self) { urls, _ in
+                                guard model.imageDraft == nil, let url = urls.first(where: {
+                                    $0.isFileURL && UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true
+                                }) else { return false }
+                                // Not inside the drop: an error alert would block the drag.
+                                DispatchQueue.main.async { model.importImage(url) }
+                                return true
+                            }
                     }
                     inspectorDivider
                     InspectorPanel(model: model, scale: $scale)

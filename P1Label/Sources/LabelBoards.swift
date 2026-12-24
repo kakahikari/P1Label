@@ -92,6 +92,23 @@ struct BoardSet: Equatable {
         insert(LabelBoard(name: L.boardCopyName(source.name), document: doc))
     }
 
+    /// One board per label of a picture across several, on the same paper. An
+    /// empty active board takes the first one, otherwise all come after it.
+    mutating func addSpan(_ tiles: [ImageSpan.Tile]) {
+        var paper = document
+        paper.elements = []
+        var new = tiles.map { tile -> LabelBoard in
+            var doc = paper
+            doc.elements = [tile.element]
+            return LabelBoard(name: L.boardSpanName(tile.row + 1, tile.column + 1, tile.element.text), document: doc)
+        }
+        guard !new.isEmpty else { return }
+        let i = activeIndex, reuse = document.elements.isEmpty
+        if reuse { new[0].id = activeID }
+        boards.replaceSubrange((reuse ? i : i + 1)..<(i + 1), with: new)
+        activeID = new[0].id
+    }
+
     private mutating func insert(_ board: LabelBoard) {
         boards.insert(board, at: activeIndex + 1)
         activeID = board.id

@@ -36,6 +36,8 @@ enum ImageEditing {
     /// Kept with the element so a placed picture can be edited again. Larger than
     /// what prints (384 dots) so that a crop still has detail left.
     private static let maxSourcePixels = 1024
+    /// For a new picture in the editor: enough for eight 40 mm labels in a row.
+    private static let maxEditorPixels = 2432
     private static let maxPrintPixels = 512
     /// Above this a lossless source is a photo: store it as JPEG instead.
     private static let maxLosslessBytes = 400_000
@@ -46,11 +48,20 @@ enum ImageEditing {
     /// transparency flattened onto white (white does not print), in color
     /// because background removal works better on color.
     static func makeSource(_ file: Data) -> Data? {
+        guard let flat = flatten(file, maxPixels: maxSourcePixels), let png = encode(flat, .png) else { return nil }
+        return png.count <= maxLosslessBytes ? png : encode(flat, .jpeg) ?? png
+    }
+
+    /// The same picture in more detail. Not stored: only a picture across
+    /// several labels needs it, and that is cut up when it is added.
+    static func makeEditorSource(_ file: Data) -> CGImage? { flatten(file, maxPixels: maxEditorPixels) }
+
+    private static func flatten(_ file: Data, maxPixels: Int) -> CGImage? {
         guard let src = CGImageSourceCreateWithData(file as CFData, nil),
               let img = CGImageSourceCreateThumbnailAtIndex(src, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: maxSourcePixels,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixels,
               ] as CFDictionary),
               let space = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: nil, width: img.width, height: img.height,
@@ -61,8 +72,7 @@ enum ImageEditing {
         ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
         ctx.fill(rect)
         ctx.draw(img, in: rect)
-        guard let flat = ctx.makeImage(), let png = encode(flat, .png) else { return nil }
-        return png.count <= maxLosslessBytes ? png : encode(flat, .jpeg) ?? png
+        return ctx.makeImage()
     }
 
     static func decode(_ data: Data) -> CGImage? {
@@ -70,7 +80,7 @@ enum ImageEditing {
             .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
     }
 
-    private static func encode(_ img: CGImage, _ type: UTType) -> Data? {
+    static func encode(_ img: CGImage, _ type: UTType) -> Data? {
         let out = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil)
         else { return nil }
@@ -197,6 +207,11 @@ enum ImageEditing {
                        Int(Double(hDots) / max(s + aspect * c, 0.001))))
     }
 
+    /// 預設佔可放大範圍的六成，留空間給其他元素
+    static func defaultWidth(aspect: Double, in doc: LabelDocument) -> Int {
+        max(1, maxWidth(aspect: aspect, in: doc) * 6 / 10)
+    }
+
     /// The element as it will be on the label. `draft` carries the wanted crop
     /// and settings, `picture` is its source (background removed if wanted) and
     /// `original` the element being edited, nil for a new one. Without a picture
@@ -211,8 +226,10 @@ enum ImageEditing {
         el.imageCrop = aligned(draft.imageCrop, to: picture)
         el.imageAspect = aspect
         guard let old = original else {
-            // 預設佔可放大範圍的六成，留空間給其他元素
-            el.size = max(1, maxWidth(aspect: aspect, in: doc) * 6 / 10)
+            // imageFullWidth: the size chosen in the editor, if any.
+            el.size = draft.imageFullWidth.map {
+                min(max(1, Int(($0 * el.imageCrop.width).rounded())), maxWidth(aspect: aspect, in: doc))
+            } ?? defaultWidth(aspect: aspect, in: doc)
             return el
         }
         // Labels saved by earlier builds hold unaligned crops: compare like with like.

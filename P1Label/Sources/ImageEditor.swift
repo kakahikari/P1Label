@@ -19,7 +19,8 @@
 //
 // Image editor sheet: crop and background removal, next to a preview made of
 // the exact dots that will print. Opens after choosing a file and again from a
-// placed image. Nothing reaches the document until it is confirmed.
+// placed image. A new picture can also be enlarged across several labels, see
+// ImageSpan.swift. Nothing reaches the document until it is confirmed.
 
 import SwiftUI
 
@@ -29,31 +30,61 @@ struct ImageDraft: Identifiable {
     var element: LabelElement
     let original: LabelElement?
     let source: CGImage
+    /// `source` in more detail, for printing across several labels. Never used
+    /// for a single label: that one must look the same when it is edited again.
+    var detail: CGImage? = nil
 }
 
 struct ImageEditor: View {
     @ObservedObject var model: PrintModel
     let original: LabelElement?
     let source: CGImage
+    private let detail: CGImage
     @State private var el: LabelElement
 
     private enum Cutout {
-        case none, working, ready(CGImage), noSubject, failed
+        case none, working, ready(CGImage, detail: CGImage), noSubject, failed
     }
     @State private var cutout = Cutout.none
     @State private var preview: CGImage?
+    /// The crop the user drew. Filling a number of labels starts from it every
+    /// time, so trying several numbers does not shrink the picture step by step.
+    @State private var userCrop: CGRect
+    @State private var pinchBase: Double?
+    @State private var rendering: Task<CGImage?, Never>?
 
     init(model: PrintModel, draft: ImageDraft) {
         self.model = model
         original = draft.original
         source = draft.source
+        detail = draft.detail ?? draft.source
         _el = State(initialValue: draft.element)
+        _userCrop = State(initialValue: draft.element.imageCrop)
+    }
+
+    private var sourceSize: CGSize { CGSize(width: source.width, height: source.height) }
+
+    /// Size on paper and labels covered. Only for a new picture.
+    private var span: ImageSpan {
+        ImageSpan(source: sourceSize, crop: el.imageCrop, fullWidth: el.imageFullWidth, in: model.doc)
+    }
+
+    private func setCrop(_ crop: CGRect) {
+        el.imageCrop = crop
+        userCrop = crop
     }
 
     /// Nil while the background is still being removed.
     private var picture: CGImage? {
         guard el.imageCutout else { return source }
-        if case .ready(let img) = cutout { return img }
+        if case .ready(let img, _) = cutout { return img }
+        return nil
+    }
+
+    /// The same for several labels.
+    private var detailPicture: CGImage? {
+        guard el.imageCutout else { return detail }
+        if case .ready(_, let img) = cutout { return img }
         return nil
     }
 
@@ -74,17 +105,33 @@ struct ImageEditor: View {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L.cropHint).font(.designCaption).foregroundStyle(Design.textSecondary)
-                    CropArea(image: picture ?? source, crop: $el.imageCrop)
+                    CropArea(image: picture ?? source, crop: Binding(get: { el.imageCrop }, set: setCrop))
                         .frame(width: 420, height: 360)
                         .disabled(keepsPrinted)
                         .opacity(keepsPrinted ? 0.4 : 1)
                         .overlay { if case .working = cutout { ProgressView() } }
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(L.printPreview).font(.designCaption).foregroundStyle(Design.textSecondary)
+                    HStack {
+                        Text(L.printPreview).foregroundStyle(Design.textSecondary)
+                        Spacer()
+                        if original == nil {
+                            Text(L.spanSummary(span.columns, span.rows)).foregroundStyle(Design.accent)
+                        }
+                    }
+                    .font(.designCaption)
                     ZStack {
                         Design.bgCanvas
-                        if let preview {
+                        if original == nil {
+                            SpanPreview(span: span, image: preview)
+                                .gesture(MagnificationGesture()
+                                    .onChanged { k in
+                                        let base = pinchBase ?? Double(span.width)
+                                        pinchBase = base
+                                        setWidth(base * Double(k))
+                                    }
+                                    .onEnded { _ in pinchBase = nil })
+                        } else if let preview {
                             Image(preview, scale: 1, label: Text(L.printPreview))
                                 .interpolation(.none)
                                 .resizable()
@@ -93,19 +140,23 @@ struct ImageEditor: View {
                                 .padding(12)
                         }
                     }
-                    .frame(width: 260, height: 220)
+                    .frame(width: panelWidth, height: 220)
                     .clipShape(RoundedRectangle(cornerRadius: Design.radiusControl))
+                    if original == nil { spanControls.padding(.top, 8) }
                     controls.padding(.top, 8)
                 }
-                .frame(width: 260)
+                .frame(width: panelWidth)
             }
             HStack(spacing: 8) {
-                Button(L.resetCrop) { el.imageCrop = ImageEditing.fullCrop }
+                Button(L.resetCrop) { setCrop(ImageEditing.fullCrop) }
                     .disabled(keepsPrinted || el.imageCrop == ImageEditing.fullCrop)
                 Spacer()
                 Button(L.cancel) { model.imageDraft = nil }
                     .keyboardShortcut(.cancelAction)
-                Button(original == nil ? L.add : L.apply) {
+                Button(original != nil ? L.apply : span.count > 1 ? L.addSpan(span.count) : L.add) {
+                    if original == nil, span.count > 1, let detailPicture {
+                        return model.commitSpan(span, el, picture: detailPicture)
+                    }
                     model.commitImage(el, picture: picture, original: original)
                 }
                 .keyboardShortcut(.defaultAction)
@@ -116,6 +167,53 @@ struct ImageEditor: View {
         .background(Design.bgSidebar)
         .onAppear { if el.imageCutout { startCutout() } }
         .task(id: previewKey) { await updatePreview() }
+    }
+
+    private var panelWidth: CGFloat { original == nil ? 320 : 260 }
+
+    // MARK: Size and number of labels
+
+    private func setWidth(_ width: Double) {
+        el.imageFullWidth = span.snapped(span.widthRange.clamp(width)) / Double(el.imageCrop.width)
+    }
+
+    private func fill(columns: Int, rows: Int) {
+        let fit = span.filling(columns: columns, rows: rows, from: userCrop, source: sourceSize)
+        el.imageCrop = fit.crop
+        el.imageFullWidth = fit.fullWidth
+    }
+
+    private var spanControls: some View {
+        let span = self.span
+        let mm = { (dots: Int) in Int((Double(dots) / LabelRenderer.dotsPerMM).rounded()) }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                RowLabel(L.size, width: 36)
+                // Logarithmic: the same movement scales by the same factor everywhere.
+                Slider(value: Binding(get: { log(span.widthRange.clamp(Double(span.width))) },
+                                      set: { setWidth(exp($0)) }),
+                       in: log(span.widthRange.lowerBound)...log(span.widthRange.upperBound))
+                    .tint(Design.accent)
+                    .accessibilityLabel(L.size)
+                Text("\(mm(span.width))×\(mm(span.height)) mm").font(.designValue)
+                    .foregroundStyle(Design.textPrimary).monospacedDigit()
+                    .frame(width: 88, alignment: .trailing)   // fixed: the slider must not move while dragged
+            }
+            HStack(spacing: 8) {
+                countField(L.spanAcross, span.columns) { fill(columns: $0, rows: span.rows) }
+                countField(L.spanDown, span.rows) { fill(columns: span.columns, rows: $0) }
+            }
+            Text(L.spanHint).font(.designCaption).foregroundStyle(Design.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func countField(_ label: String, _ value: Int, set: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 8) {
+            RowLabel(label, width: 36)
+            StepperField(value: Binding(get: { Double(value) }, set: { set(Int($0)) }),
+                         range: 1...Double(ImageSpan.maxCount), step: 1, format: { "\(Int($0))" })
+        }
     }
 
     @ViewBuilder
@@ -172,11 +270,14 @@ struct ImageEditor: View {
         default: break
         }
         cutout = .working
-        let source = self.source
+        let (source, detail) = (self.source, self.detail)
         Task {
             let result = await Task.detached(priority: .userInitiated) { () -> Cutout in
                 do {
-                    return try ImageEditing.removeBackground(source).map(Cutout.ready) ?? .noSubject
+                    guard let small = try ImageEditing.removeBackground(source) else { return .noSubject }
+                    guard detail !== source else { return .ready(small, detail: small) }
+                    let large = try? ImageEditing.removeBackground(detail)
+                    return .ready(small, detail: large ?? small)
                 } catch {
                     return .failed
                 }
@@ -195,26 +296,73 @@ struct ImageEditor: View {
     // MARK: Preview
 
     private struct PreviewKey: Equatable {
-        let crop: CGRect, dither: Bool, brightness: Int, cutout: Bool, ready: Bool, kept: Bool
+        let crop: CGRect, dither: Bool, brightness: Int, cutout: Bool, ready: Bool, kept: Bool, fullWidth: Double?
     }
 
     private var previewKey: PreviewKey {
         PreviewKey(crop: el.imageCrop, dither: el.dither, brightness: el.brightness,
-                   cutout: el.imageCutout, ready: picture != nil, kept: keepsPrinted)
+                   cutout: el.imageCutout, ready: picture != nil, kept: keepsPrinted, fullWidth: el.imageFullWidth)
     }
 
     /// Restarted (and the old run cancelled) by every change, so a drag only
     /// renders when the pointer pauses.
     private func updatePreview() async {
         try? await Task.sleep(nanoseconds: 40_000_000)
+        // One at a time: a picture across many labels takes a while, and renders
+        // for sizes already passed would pile up during a drag.
+        _ = await rendering?.value
         guard !Task.isCancelled, picture != nil || keepsPrinted else { return }
-        let picture = self.picture
+        let (picture, detailPicture) = (self.picture, self.detailPicture)
         let (el, original, doc) = (self.el, self.original, model.doc)
-        let image = await Task.detached(priority: .userInitiated) {
-            ImageEditing.finish(el, picture: picture, original: original, in: doc)
+        let span = original == nil && self.span.count > 1 ? self.span : nil
+        let task = Task.detached(priority: .userInitiated) { () -> CGImage? in
+            if let span, let detailPicture {
+                return span.dots(detailPicture, dither: el.dither, brightness: el.brightness)
+            }
+            return ImageEditing.finish(el, picture: picture, original: original, in: doc)
                 .flatMap { LabelRenderer.imageBitmap($0, width: $0.size) }
-        }.value
+        }
+        rendering = task
+        let image = await task.value
         if !Task.isCancelled { preview = image }
+    }
+}
+
+// MARK: - Labels side by side
+
+/// The picture on the labels it will cover, white paper in both themes. While a
+/// new size renders, the last dots are shown stretched to it.
+private struct SpanPreview: View {
+    let span: ImageSpan
+    let image: CGImage?
+
+    var body: some View {
+        Canvas { ctx, size in
+            let w = CGFloat(span.columns * span.cellW), h = CGFloat(span.rows * span.cellH)
+            let k = min((size.width - 24) / w, (size.height - 24) / h)
+            let paper = CGRect(x: (size.width - w * k) / 2, y: (size.height - h * k) / 2, width: w * k, height: h * k)
+            ctx.fill(Path(paper), with: .color(.white))
+            if let image {
+                let f = span.frame
+                ctx.draw(Image(image, scale: 1, label: Text(L.printPreview)).interpolation(k < 1 ? .medium : .none),
+                         in: CGRect(x: paper.minX + f.minX * k, y: paper.minY + f.minY * k,
+                                    width: f.width * k, height: f.height * k))
+            }
+            var cuts = Path()
+            for c in 1..<span.columns {
+                let x = paper.minX + CGFloat(c * span.cellW) * k
+                cuts.move(to: CGPoint(x: x, y: paper.minY)); cuts.addLine(to: CGPoint(x: x, y: paper.maxY))
+            }
+            for r in 1..<span.rows {
+                let y = paper.minY + CGFloat(r * span.cellH) * k
+                cuts.move(to: CGPoint(x: paper.minX, y: y)); cuts.addLine(to: CGPoint(x: paper.maxX, y: y))
+            }
+            // White under the color: visible on dark parts of the picture too.
+            ctx.stroke(cuts, with: .color(.white), lineWidth: 3)
+            ctx.stroke(cuts, with: .color(Design.accent), lineWidth: 1.2)
+        }
+        .contentShape(Rectangle())
+        .accessibilityLabel(L.printPreview + " " + L.spanSummary(span.columns, span.rows))
     }
 }
 

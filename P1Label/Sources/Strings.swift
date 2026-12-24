@@ -67,6 +67,11 @@ enum L {
     static var previousBoard: String { s("上一个画板", "上一個畫版", "Previous Board") }
     static var nextBoard: String { s("下一个画板", "下一個畫版", "Next Board") }
     static func boardName(_ n: Int) -> String { s("画板 \(n)", "畫版 \(n)", "Board \(n)") }
+    static func boardSpanName(_ row: Int, _ column: Int, _ image: String) -> String {
+        s("\(row)行\(column)列 \(image)",
+          "\(row)列\(column)欄 \(image)",
+          "R\(row) C\(column) \(image)")
+    }
     static func boardCopyName(_ name: String) -> String {
         s("\(name) 副本",
           "\(name) 複本",
@@ -287,6 +292,21 @@ enum L {
         s("去除背景需要 macOS 14 或更高版本",
           "去背需要 macOS 14 以上版本",
           "Removing the background needs macOS 14 or later.")
+    }
+    static func spanSummary(_ columns: Int, _ rows: Int) -> String {
+        s("横 \(columns) × 竖 \(rows)，共 \(columns * rows) 张标签",
+          "橫 \(columns) × 直 \(rows)，共 \(columns * rows) 張標籤",
+          "\(columns) across × \(rows) down, \(columns * rows) \(columns * rows == 1 ? "label" : "labels")")
+    }
+    static var spanAcross: String { s("横", "橫", "Across") }
+    static var spanDown: String { s("竖", "直", "Down") }
+    static var spanHint: String {
+        s("放大图片即可跨多张标签；直接指定张数时，会裁切图片来填满。加入后每张标签各占一个画板",
+          "放大圖片就能跨多張標籤；直接指定張數時，會裁切圖片來填滿。加入後每張標籤各是一個畫版",
+          "Enlarge the image to spread it over several labels. Setting the number of labels crops it to fill them. Each label becomes a board.")
+    }
+    static func addSpan(_ n: Int) -> String {
+        s("添加 \(n) 张", "加入 \(n) 張", "Add \(n) Labels")
     }
     static var imageUnreadable: String { s("无法读取这张图片", "無法讀取這張圖片", "This image can’t be read") }
     static var imageUnreadableHint: String {

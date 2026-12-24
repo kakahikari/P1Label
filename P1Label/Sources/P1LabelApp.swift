@@ -375,6 +375,7 @@ final class PrintModel: ObservableObject {
         guard let board = boardSet.boards.first(where: { $0.id == id }),
               let name = askForName(L.renameBoardTitle, initial: board.name) else { return }
         boardSet.rename(id, to: name)
+        publishHistoryFlags()   // see SpanStep
     }
 
     /// Nil when cancelled.
@@ -406,6 +407,7 @@ final class PrintModel: ObservableObject {
     func removeBoard(_ id: UUID) {
         changeBoards { $0.remove(id) }
         histories[id] = nil
+        publishHistoryFlags()
     }
 
     /// Every change of the active board goes through here: finish the edit in
@@ -418,9 +420,9 @@ final class PrintModel: ObservableObject {
         body(&updated)
         guard updated != boardSet else { return }
         boardSet = updated
+        publishHistoryFlags()   // also when another board changed, see SpanStep
         guard updated.activeID != oldID else { return }
         setSelection([])
-        publishHistoryFlags()
         // Same paper: keep the user's zoom and scroll position.
         if LabelRenderer.contentSize(doc) != oldPaper { requestFit() }
     }
@@ -472,6 +474,7 @@ final class PrintModel: ObservableObject {
     private func replaceBoards(_ set: BoardSet, fileURL url: URL?) {
         histories = [:]
         changeBoards { $0 = set }
+        spanStep = nil
         histories = [:]   // committing the last edit may have recorded an entry
         setSelection([])  // reopening the same file keeps the active board's id
         publishHistoryFlags()
@@ -581,7 +584,7 @@ final class PrintModel: ObservableObject {
         body(&updated)
         guard updated != doc else { return }
         doc = updated
-        history.record(baseline)
+        record(baseline)
         publishHistoryFlags()
     }
 
@@ -595,12 +598,54 @@ final class PrintModel: ObservableObject {
     }
 
     private func publishHistoryFlags() {
-        canUndo = !history.entries.isEmpty
-        canRedo = !history.redo.isEmpty
+        canUndo = !history.entries.isEmpty || canUndoSpan
+        canRedo = !history.redo.isEmpty || canRedoSpan
+    }
+
+    private func record(_ entry: HistoryEntry) {
+        if spanStep?.undone == true { spanStep = nil }   // a new edit ends redo
+        history.record(entry)
+    }
+
+    /// Adding a picture across several labels creates boards, which the stacks
+    /// per board cannot undo. The last such step is kept whole, stacks included,
+    /// and is undone or redone only while the boards are exactly as it left them.
+    private struct SpanStep {
+        struct State {
+            let set: BoardSet
+            var histories: [UUID: HistoryStack]
+            var depth: Int { histories.values.reduce(0) { $0 + $1.entries.count } }
+        }
+        var before: State, after: State
+        var undone = false
+    }
+    private var spanStep: SpanStep?
+    private var canUndoSpan: Bool { spanStep.map { !$0.undone && isCurrent($0.after) } ?? false }
+    private var canRedoSpan: Bool { spanStep.map { $0.undone && isCurrent($0.before) } ?? false }
+
+    /// The depth tells an edit that was made and then reversed by hand from no
+    /// edit at all: those edits are undone first.
+    private func isCurrent(_ state: SpanStep.State) -> Bool {
+        state.set.boards == boardSet.boards
+            && state.depth == SpanStep.State(set: boardSet, histories: histories).depth
+    }
+
+    private func toggleSpan() {
+        guard var step = spanStep else { return }
+        let target = step.undone ? step.after : step.before
+        // Keep what the stacks can still redo.
+        if step.undone { step.before.histories = histories } else { step.after.histories = histories }
+        step.undone.toggle()
+        changeBoards { $0 = target.set }
+        histories = target.histories
+        spanStep = step
+        setSelection([])
+        publishHistoryFlags()
     }
 
     func undo() {
         commitPendingTextEdit()
+        if canUndoSpan { return toggleSpan() }
         guard let prev = history.undo(current: HistoryEntry(doc: doc, selection: selectedIDs)) else { return }
         doc = prev.doc
         applyRestoredSelection(prev.selection)
@@ -609,6 +654,7 @@ final class PrintModel: ObservableObject {
 
     func redo() {
         commitPendingTextEdit()
+        if canRedoSpan { return toggleSpan() }
         guard let next = history.redo(current: HistoryEntry(doc: doc, selection: selectedIDs)) else { return }
         doc = next.doc
         applyRestoredSelection(next.selection)
@@ -656,7 +702,7 @@ final class PrintModel: ObservableObject {
         guard let pending = pendingTextEdit else { return }
         pendingTextEdit = nil
         guard pending.baseline.doc != doc else { return }
-        history.record(pending.baseline)
+        record(pending.baseline)
         publishHistoryFlags()
     }
 
@@ -699,7 +745,7 @@ final class PrintModel: ObservableObject {
     func applyCanvasWrite(_ newDoc: LabelDocument) {
         guard newDoc != doc else { return }
         commitPendingTextEdit()
-        history.record(HistoryEntry(doc: doc, selection: selectedIDs))
+        record(HistoryEntry(doc: doc, selection: selectedIDs))
         doc = newDoc
         // Dropped/removed elements must not linger in the selection.
         selectedIDs = selectedIDs.filter { id in newDoc.elements.contains { $0.id == id } }
@@ -775,11 +821,16 @@ final class PrintModel: ObservableObject {
         panel.prompt = L.choose
         panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff, .gif, .bmp, .webP]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard let data = (try? Data(contentsOf: url)).flatMap(ImageEditing.makeSource),
+        importImage(url)
+    }
+
+    func importImage(_ url: URL) {
+        guard let file = try? Data(contentsOf: url), let data = ImageEditing.makeSource(file),
               let source = ImageEditing.decode(data) else { return showImageUnreadable() }
         var el = LabelElement(kind: .image, text: url.deletingPathExtension().lastPathComponent)
         el.imageSource = data
-        imageDraft = ImageDraft(element: el, original: nil, source: source)
+        imageDraft = ImageDraft(element: el, original: nil, source: source,
+                                detail: ImageEditing.makeEditorSource(file))
     }
 
     /// Reopen the editor for a placed image. Labels saved before the editor
@@ -804,6 +855,23 @@ final class PrintModel: ObservableObject {
             d.elements[i] = el
             Self.clampedIntoPaper(&d)
         }
+    }
+
+    /// A picture across several labels, confirmed in the editor: one board per
+    /// label, one undo step.
+    func commitSpan(_ span: ImageSpan, _ draft: LabelElement, picture: CGImage) {
+        imageDraft = nil
+        guard let tiles = span.dots(picture, dither: draft.dither, brightness: draft.brightness)
+            .flatMap({ span.tiles(of: $0, name: draft.text) }) else { return showImageUnreadable() }
+        commitEdits()
+        let before = SpanStep.State(set: boardSet, histories: histories)
+        changeBoards { $0.addSpan(tiles) }
+        // A reused empty board starts over: its old undo and redo steps would
+        // replace the picture.
+        histories[boardSet.activeID] = nil
+        spanStep = SpanStep(before: before, after: .init(set: boardSet, histories: histories))
+        setSelection([])
+        publishHistoryFlags()
     }
 
     private func showImageUnreadable() {

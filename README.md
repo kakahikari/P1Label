@@ -25,6 +25,8 @@ printer, over USB (libusb) and Bluetooth LE (CoreBluetooth).
   RLE 行編碼 → LPAPI 協定（經硬體實測校準的位元組串流）
 - **多畫版與檔案**：一個檔案可放多個畫版，每個畫版是一張標籤、各有自己的紙張設定；
   ⌘S / ⌘O 儲存與開啟 `.p1label` 檔案，未儲存的內容也會自動保留到下次啟動；列印的是目前的畫版
+- **跨標籤圖片**：加入圖片時放大或直接指定橫、直張數（各 1–8 張），一張圖會切到多張標籤，
+  每張各成一個畫版，可用 ⌘Z 一次復原
 - **三語介面**：English / 简体中文 / 正體中文，頂部列地球圖示或選單列「語言」
   即時切換，預設跟隨系統（系統內建選單項目一律跟隨 macOS 語言）
 - **亮色/暗色外觀**：由頂部列的外觀圖示或選單列切換，也可跟隨系統；
@@ -97,6 +99,7 @@ P1Label/
     CanvasResize.swift 縮放控制點的幾何映射
     PaperSizes.swift   紙張尺寸預設與使用者儲存的紙張
     ImageEditing.swift、ImageEditor.swift  圖片編輯（裁切、去背）
+    ImageSpan.swift    一張圖片跨多張標籤的尺寸計算與切割
     History.swift      復原/重做堆疊
     DesignSystem.swift 設計 token、亮/暗主題與共用控制項
     Inspector.swift    右側屬性檢查器

@@ -630,19 +630,31 @@ enum LabelRenderer {
             ctx.draw(img, in: CGRect(x: -CGFloat(width) / 2, y: -CGFloat(height) / 2,
                                      width: CGFloat(width), height: CGFloat(height)))
         }
+        toDots(ctx, dither: el.dither, brightness: el.brightness)
+        guard let mono = ctx.makeImage(), let result = blackOnClear(mono) else { return nil }
+        cacheLock.lock()
+        if imageCache.count > 64 { imageCache.removeAll() }
+        imageCache[key] = result
+        cacheLock.unlock()
+        return result
+    }
+
+    /// Turn a `grayContext` into pure black and white, one pixel per print dot.
+    static func toDots(_ ctx: CGContext, dither: Bool, brightness: Int) {
         let (cols, rows) = (ctx.width, ctx.height)
-        guard let base = ctx.data else { return nil }
+        guard let base = ctx.data else { return }
         let px = base.assumingMemoryBound(to: UInt8.self)
 
         // Gamma rather than an offset: pure black and white stay pure, so a
         // white background never picks up stray dots.
-        let gamma = pow(2, -Double(el.brightness) / 50)
-        var g = (0..<(cols * rows)).map { Float(pow(Double(px[$0]) / 255, gamma) * 255) }
+        let gamma = pow(2, -Double(brightness) / 50)
+        let levels = (0...255).map { Float(pow(Double($0) / 255, gamma) * 255) }
+        var g = (0..<(cols * rows)).map { levels[Int(px[$0])] }
         for y in 0..<rows {
             for x in 0..<cols {
                 let i = y * cols + x
                 let out: Float = g[i] < 128 ? 0 : 255
-                if el.dither {   // Floyd–Steinberg error diffusion
+                if dither {   // Floyd–Steinberg error diffusion
                     let err = g[i] - out
                     if x + 1 < cols { g[i + 1] += err * 7 / 16 }
                     if y + 1 < rows {
@@ -654,12 +666,6 @@ enum LabelRenderer {
                 px[i] = UInt8(out)
             }
         }
-        guard let mono = ctx.makeImage(), let result = blackOnClear(mono) else { return nil }
-        cacheLock.lock()
-        if imageCache.count > 64 { imageCache.removeAll() }
-        imageCache[key] = result
-        cacheLock.unlock()
-        return result
     }
 
     // MARK: CoreImage generators

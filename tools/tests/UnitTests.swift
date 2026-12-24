@@ -814,6 +814,106 @@ private func testRotation() {
 
 // MARK: - Boards, file format and session tests
 
+// MARK: - Picture across several labels
+
+private func testImageSpan() {
+    let doc = LabelDocument()   // 304 × 240 printable dots
+    let full = ImageEditing.fullCrop
+    let square = CGSize(width: 600, height: 600)
+    func span(_ size: CGSize, _ width: Double?, _ crop: CGRect = full) -> ImageSpan {
+        ImageSpan(source: size, crop: crop, fullWidth: width, in: doc)
+    }
+    checkEqual(span(square, nil).count, 1, "starts on one label")
+    checkEqual(span(square, nil).width, 144, "starts at the usual size")
+    checkEqual([span(square, 240).columns, span(square, 240).rows], [1, 1], "exact fit needs no second row")
+    checkEqual([span(square, 241).columns, span(square, 241).rows], [1, 2], "one dot more does")
+    checkEqual([span(square, 1216).columns, span(square, 1216).rows], [4, 6], "size decides the labels")
+    checkEqual(span(square, 1e9).rows, ImageSpan.maxCount, "size is limited")
+    checkEqual(span(square, 1216, CGRect(x: 0, y: 0, width: 0.5, height: 0.5)).width, 608, "crop keeps the scale")
+    checkEqual(span(square, 100).snapped(305), 304, "snaps to a full label")
+    checkEqual(span(square, 100).snapped(270), 270, "does not snap from afar")
+
+    // The exact shape counts, not the one rounded to dots.
+    let wide = CGSize(width: 1500, height: 1000)
+    checkEqual(span(wide, span(wide, nil).snapped(359)).rows, 1, "snapping does not cost a row")
+
+    // On one label the preview has the size of the element that is added.
+    let thin = CGSize(width: 10, height: 1000)
+    checkEqual([span(thin, 2.4).width, span(thin, 2.4).height], [2, 200], "thin picture on one label")
+
+    // Every combination can be asked for, whatever the picture's shape.
+    for size in [square, CGSize(width: 2400, height: 300), CGSize(width: 333, height: 1777)] {
+        for columns in 1...ImageSpan.maxCount {
+            for rows in 1...ImageSpan.maxCount {
+                let base = CGRect(x: 0.1, y: 0.2, width: 0.7, height: 0.6)
+                let fit = span(size, nil).filling(columns: columns, rows: rows, from: base, source: size)
+                let s = span(size, fit.fullWidth, fit.crop)
+                guard s.columns == columns, s.rows == rows, s.width == columns * 304, s.height == rows * 240,
+                      base.insetBy(dx: -1e-9, dy: -1e-9).contains(fit.crop) else {
+                    check(false, "fills \(columns)×\(rows) from \(size)"); continue
+                }
+            }
+        }
+    }
+
+    // The tiles laid side by side print exactly the dots of the whole picture.
+    let file = makePNG(300, 200) { x, y in UInt8((x + y) * 255 / 500) }
+    guard let img = ImageEditing.makeEditorSource(file) else { return check(false, "editor source decodes") }
+    let s = span(CGSize(width: img.width, height: img.height), 700)
+    guard let dots = s.dots(img, dither: true, brightness: 10), let tiles = s.tiles(of: dots, name: "圖"),
+          let whole = LabelRenderer.grayContext(width: s.columns * s.cellW, height: s.rows * s.cellH) else {
+        return check(false, "span renders")
+    }
+    whole.draw(dots, in: CGRect(x: s.frame.minX, y: CGFloat(whole.height) - s.frame.maxY,
+                                width: s.frame.width, height: s.frame.height))
+    let expected = whole.data!.assumingMemoryBound(to: UInt8.self)
+    checkEqual(tiles.map { [$0.row, $0.column] }, [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2]], "tiles row by row")
+    var wrong = 0
+    for tile in tiles {
+        var label = doc
+        label.elements = [tile.element]
+        let out = LabelRenderer.renderGray(label)
+        for y in 0..<s.cellH {
+            for x in 0..<s.cellW
+            where out.pixels[y * out.width + x] != expected[(tile.row * s.cellH + y) * whole.width + tile.column * s.cellW + x] {
+                wrong += 1
+            }
+        }
+    }
+    checkEqual(wrong, 0, "tiles print the preview's dots")
+
+    // Top-left black quarter ends up on the top-left labels only.
+    if let img = ImageEditing.makeEditorSource(makePNG(400, 400) { x, y in x < 200 && y < 200 ? 0 : 255 }) {
+        let fit = span(square, nil).filling(columns: 2, rows: 2, from: full, source: square)
+        let s = span(square, fit.fullWidth, fit.crop)
+        let tiles = s.dots(img, dither: false, brightness: 0).flatMap { s.tiles(of: $0, name: "") } ?? []
+        let ink = tiles.map { tile -> Int in
+            var label = doc
+            label.elements = [tile.element]
+            return LabelRenderer.renderGray(label).pixels.filter { $0 < 128 }.count
+        }
+        checkEqual(ink, [304 * 240, 0, 0, 0], "each part lands on its label")
+    }
+
+    // Boards: a label with content stays as it is, an empty one is used.
+    var set = BoardSet(document: doc)
+    set.addBlank()
+    let last = set.activeID
+    set.select(set.boards[0].id)
+    let before = set.boards[0]
+    set.addSpan(tiles)
+    checkEqual(set.boards.count, 8, "one board per label")
+    checkEqual(set.boards[0], before, "existing label is untouched")
+    checkEqual(set.boards[1].name, L.boardSpanName(1, 1, "圖"), "named by position")
+    checkEqual(set.activeIndex, 1, "first part becomes active")
+    checkEqual(set.boards[7].id, last, "later boards stay behind")
+    set.select(last)
+    set.addSpan(s.tiles(of: dots, name: "圖") ?? [])   // new element ids
+    checkEqual(set.boards.count, 13, "empty board takes the first part")
+    checkEqual(set.activeID, last, "and keeps its id")
+    check((try? BoardFile.decode(BoardFile.encode(set))) == set, "tiles round-trip")
+}
+
 private func testBoards() {
     var set = BoardSet(document: LabelDocument())
     let first = set.activeID
@@ -944,6 +1044,7 @@ struct P1LabelUnitTests {
         testL10n()
         testImageElement()
         testImageEditing()
+        testImageSpan()
         testTextStyle()
         testSavedPaper()
         testShapes()
