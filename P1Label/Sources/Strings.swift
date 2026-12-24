@@ -308,6 +308,37 @@ enum L {
     static func addSpan(_ n: Int) -> String {
         s("添加 \(n) 张", "加入 \(n) 張", "Add \(n) Labels")
     }
+    static var spanMap: String { s("拼接对照图", "拼接對照圖", "Assembly Map") }
+    static var spanMapHint: String {
+        s("编号就是打印顺序：从左到右、从上到下。点一张可切换到它的画板，单独重印",
+          "編號就是列印順序：由左到右、由上到下。點一張可切到它的畫版，單獨重印",
+          "Labels print in the order of their numbers, left to right, top to bottom. Click one to open its board and reprint it.")
+    }
+    static func spanOverlapHint(_ mm: String) -> String {
+        s("橙色是重叠处：每张右侧有约 \(mm) mm 白边，从左往右贴，右边那张往左盖住这条白边，图案就会接上",
+          "橘色是重疊處：每張右側有約 \(mm) mm 白邊，由左往右貼，右邊那張往左蓋住這條白邊，圖案就會接上",
+          "Orange marks the overlap: each label has a white strip of about \(mm) mm on its right. Stick them left to right, each covering the strip of the one before, and the picture joins up.")
+    }
+    static var spanPaperChanged: String {
+        s("切图后改过这组画板的纸张设置，图案可能接不上，请重新加入图片",
+          "切圖後改過這組畫版的紙張設定，圖案可能接不上，請重新加入圖片",
+          "The paper settings changed after the picture was cut, so it may not join up. Add the image again.")
+    }
+    static var spanMissing: String { s("已删除", "已刪除", "Deleted") }
+    static func printSpan(_ n: Int) -> String {
+        s("打印整组（\(n) 张）", "列印整組（\(n) 張）", "Print Whole Picture (\(n))")
+    }
+    static func printAllBoards(_ n: Int) -> String {
+        s("打印全部画板（\(n) 张）", "列印全部畫版（\(n) 張）", "Print All Boards (\(n))")
+    }
+    static var stopPrinting: String { s("停止", "停止", "Stop") }
+    static var stopping: String { s("发完这张就停止…", "送完這張就停止…", "Stopping after this label…") }
+    static var mixedPapers: String {
+        s("这些画板的纸张设置不同，无法一次打印",
+          "這些畫版的紙張設定不同，無法一次列印",
+          "These boards use different papers and can’t be printed together.")
+    }
+    static var close: String { s("关闭", "關閉", "Close") }
     static var imageUnreadable: String { s("无法读取这张图片", "無法讀取這張圖片", "This image can’t be read") }
     static var imageUnreadableHint: String {
         s("文件可能已损坏，请换一张图片再试",
@@ -357,6 +388,7 @@ enum L {
     }
     static var horizontalOffset: String { s("水平偏移", "水平偏移", "Left offset") }
     static func dots(_ n: String) -> String { s("\(n) 点", "\(n) 點", "\(n) dots") }
+    static var rightInset: String { s("右侧留白", "右側留白", "Right inset") }
     static var marginTop: String { s("上边距", "上邊距", "Top margin") }
     static var marginBottom: String { s("下边距", "下邊距", "Bottom margin") }
 
@@ -490,6 +522,11 @@ enum L {
           "Sent \(n) \(n == 1 ? "label" : "labels")")
     }
     static var printFailed: String { s("打印失败", "列印失敗", "Print failed") }
+    static func printFailedAt(_ board: String, _ n: Int, _ total: Int) -> String {
+        s("“\(board)”发送失败（第 \(n)/\(total) 张），前一张也可能没打完",
+          "「\(board)」傳送失敗（第 \(n)/\(total) 張），前一張也可能沒印完",
+          "“\(board)” failed (label \(n) of \(total)). The one before may be incomplete too.")
+    }
     static func printFailedDetail(_ detail: String) -> String {
         s("打印失败：\(detail)",
           "列印失敗：\(detail)",

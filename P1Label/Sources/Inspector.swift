@@ -52,7 +52,10 @@ struct InspectorPanel: View {
                 .padding(.bottom, 16)
             }
             Spacer(minLength: 0)
-            printButton
+            VStack(spacing: 8) {
+                printButton
+                PrintSetButton(model: model)
+            }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
         }

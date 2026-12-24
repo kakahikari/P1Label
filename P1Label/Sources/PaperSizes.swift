@@ -90,6 +90,7 @@ struct SavedPaper: Identifiable, Codable, Equatable {
     var isDieCut: Bool
     var gapLenMM: Double
     var leftPadDots: Int
+    var rightInsetDots: Int?   // nil: saved before the field existed
     var marginTopMM: Double
     var marginBottomMM: Double
 
@@ -98,6 +99,7 @@ struct SavedPaper: Identifiable, Codable, Equatable {
         widthMM = doc.widthMM; heightMM = doc.heightMM
         isDieCut = doc.isDieCut; gapLenMM = doc.gapLenMM
         leftPadDots = doc.leftPadDots
+        rightInsetDots = doc.rightInsetDots
         marginTopMM = doc.marginTopMM; marginBottomMM = doc.marginBottomMM
     }
 
@@ -106,6 +108,7 @@ struct SavedPaper: Identifiable, Codable, Equatable {
         doc.widthMM = widthMM; doc.heightMM = heightMM
         doc.isDieCut = isDieCut; doc.gapLenMM = gapLenMM
         doc.leftPadDots = leftPadDots
+        doc.rightInsetDots = rightInsetDots ?? LabelDocument.defaultRightInset
         doc.marginTopMM = marginTopMM; doc.marginBottomMM = marginBottomMM
     }
 

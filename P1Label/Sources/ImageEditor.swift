@@ -348,18 +348,7 @@ private struct SpanPreview: View {
                          in: CGRect(x: paper.minX + f.minX * k, y: paper.minY + f.minY * k,
                                     width: f.width * k, height: f.height * k))
             }
-            var cuts = Path()
-            for c in 1..<span.columns {
-                let x = paper.minX + CGFloat(c * span.cellW) * k
-                cuts.move(to: CGPoint(x: x, y: paper.minY)); cuts.addLine(to: CGPoint(x: x, y: paper.maxY))
-            }
-            for r in 1..<span.rows {
-                let y = paper.minY + CGFloat(r * span.cellH) * k
-                cuts.move(to: CGPoint(x: paper.minX, y: y)); cuts.addLine(to: CGPoint(x: paper.maxX, y: y))
-            }
-            // White under the color: visible on dark parts of the picture too.
-            ctx.stroke(cuts, with: .color(.white), lineWidth: 3)
-            ctx.stroke(cuts, with: .color(Design.accent), lineWidth: 1.2)
+            SpanMap.drawCuts(&ctx, paper: paper, columns: span.columns, rows: span.rows)
         }
         .contentShape(Rectangle())
         .accessibilityLabel(L.printPreview + " " + L.spanSummary(span.columns, span.rows))

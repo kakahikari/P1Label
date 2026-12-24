@@ -40,7 +40,7 @@ swiftc -O \
     -L "$LIBUSB_LIB" -lusb-1.0 \
     -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
     -o "$BIN_TMP" \
-    Sources/L10n.swift Sources/Strings.swift Sources/LPAPI.swift Sources/P1USB.swift Sources/P1BLE.swift Sources/PaperSizes.swift Sources/LabelShapes.swift Sources/ElementRotation.swift Sources/LabelRenderer.swift Sources/ImageEditing.swift Sources/ImageSpan.swift Sources/LabelBoards.swift Sources/CanvasResize.swift Sources/DesignSystem.swift Sources/History.swift Sources/LabelCanvas.swift Sources/BoardBar.swift Sources/ImageEditor.swift Sources/Inspector.swift Sources/MainWindow.swift Sources/P1LabelApp.swift
+    Sources/L10n.swift Sources/Strings.swift Sources/LPAPI.swift Sources/P1USB.swift Sources/P1BLE.swift Sources/PaperSizes.swift Sources/LabelShapes.swift Sources/ElementRotation.swift Sources/LabelRenderer.swift Sources/ImageEditing.swift Sources/ImageSpan.swift Sources/LabelBoards.swift Sources/CanvasResize.swift Sources/DesignSystem.swift Sources/History.swift Sources/LabelCanvas.swift Sources/BoardBar.swift Sources/SpanMap.swift Sources/ImageEditor.swift Sources/Inspector.swift Sources/MainWindow.swift Sources/P1LabelApp.swift
 
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 mv -f "$BIN_TMP" "$APP/Contents/MacOS/P1Label"

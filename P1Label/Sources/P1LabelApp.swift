@@ -61,7 +61,7 @@ struct P1LabelApp: App {
                         .keyboardShortcut("s", modifiers: [.command, .shift])
                     Divider()
                 }
-                .disabled(model.imageDraft != nil)
+                .disabled(model.sheetOpen)
             }
             CommandMenu(L.boards) {
                 Group {
@@ -77,7 +77,7 @@ struct P1LabelApp: App {
                     Button(L.nextBoard) { model.selectNeighbourBoard(1) }
                         .keyboardShortcut("]", modifiers: [.command, .shift])
                 }
-                .disabled(model.imageDraft != nil)
+                .disabled(model.sheetOpen)
             }
             // ⌘Z / ⇧⌘Z / ⌘C / ⌘V / ⌘D / ⌘A route through the field editor when
             // a text field has focus, so copying out of inspector fields keeps
@@ -89,7 +89,7 @@ struct P1LabelApp: App {
                     Button(L.redo) { model.editCommand(.redo) }
                         .keyboardShortcut("z", modifiers: [.command, .shift])
                 }
-                .disabled(model.imageDraft != nil)
+                .disabled(model.sheetOpen)
             }
             CommandGroup(replacing: .pasteboard) {
                 Group {
@@ -102,7 +102,7 @@ struct P1LabelApp: App {
                     Button(L.selectAll) { model.editCommand(.selectAll) }
                         .keyboardShortcut("a", modifiers: .command)
                 }
-                .disabled(model.imageDraft != nil)
+                .disabled(model.sheetOpen)
             }
             // Into the system View menu: a CommandMenu of our own would show up
             // next to it as a second menu with the same name.
@@ -115,7 +115,7 @@ struct P1LabelApp: App {
                     Button(L.fitWindow) { model.requestFit() }
                         .keyboardShortcut("0", modifiers: .command)
                 }
-                .disabled(model.imageDraft != nil)
+                .disabled(model.sheetOpen)
                 Divider()
                 Menu(L.theme) { ThemePicker(model: model) }
                 Divider()
@@ -197,13 +197,15 @@ struct DeviceInfo {
 enum PrintResult: Equatable {
     case sent(Int)
     case failed
+    case failedAt(String, Int, of: Int)   // board name; one of several labels
 
-    var ok: Bool { self != .failed }
+    var ok: Bool { if case .sent = self { return true } else { return false } }
 
     var text: String {
         switch self {
         case .sent(let n): return L.sent(n)
         case .failed: return L.printFailed
+        case .failedAt(let name, let n, let total): return L.printFailedAt(name, n, total)
         }
     }
 }
@@ -813,6 +815,8 @@ final class PrintModel: ObservableObject {
 
     /// Open image editor; nil = closed.
     @Published var imageDraft: ImageDraft?
+    @Published var showsSpanMap = false
+    var sheetOpen: Bool { imageDraft != nil || showsSpanMap }
 
     /// 「圖片」按鈕：從 Mac 選一張圖片，開啟編輯視窗，確認後才加到標籤
     func chooseImage() {
@@ -940,6 +944,7 @@ final class PrintModel: ObservableObject {
             d.widthMM = p.widthMM
             d.heightMM = p.heightMM
             d.leftPadDots = p.leftPadDots
+            d.rightInsetDots = LabelDocument.defaultRightInset
             d.isDieCut = p.isDieCut
             d.gapLenMM = p.gapLenMM
         }
@@ -1326,7 +1331,7 @@ final class PrintModel: ObservableObject {
     private func handleKeyEvent(_ event: NSEvent) -> NSEvent? {
         // An alert or file panel is the key window while it runs: its Delete,
         // Enter, Esc and arrow keys must not reach the canvas behind it.
-        guard NSApp.modalWindow == nil, imageDraft == nil,
+        guard NSApp.modalWindow == nil, !sheetOpen,
               let window = event.window, window == NSApp.keyWindow else { return event }
         // Text fields (inspector TextField/TextEditor, inline canvas editor) keep their own keys.
         if window.firstResponder is NSTextView {
@@ -1365,7 +1370,7 @@ final class PrintModel: ObservableObject {
     }
 
     private func handleScrollEvent(_ event: NSEvent) -> NSEvent? {
-        guard imageDraft == nil, !popoverOpen, let frame = canvasScreenFrame,
+        guard !sheetOpen, !popoverOpen, let frame = canvasScreenFrame,
               frame.contains(NSEvent.mouseLocation) else { return event }
         // Screen → viewport top-left coordinates.
         let x = NSEvent.mouseLocation.x - frame.minX
@@ -1538,17 +1543,69 @@ final class PrintModel: ObservableObject {
         return doc.isDieCut ? L.dieCutSize(size) : L.continuousSize(size)
     }
 
-    func print_() {
+    func print_() { send([boardSet.boards[boardSet.activeIndex]], copies: max(copies, 1)) }
+
+    /// Nil when there is nothing to print together.
+    var printSetCount: Int? {
+        let n = boardSet.printSet.count
+        return n > 1 ? n * max(copies, 1) : nil
+    }
+
+    /// One job runs on one roll, so all labels must be on the same paper.
+    var printSetHasOnePaper: Bool {
+        let docs = boardSet.printSet.map(\.document)
+        return docs.allSatisfy {
+            $0.widthMM == docs[0].widthMM && $0.heightMM == docs[0].heightMM
+                && $0.isDieCut == docs[0].isDieCut && (!$0.isDieCut || $0.gapLenMM == docs[0].gapLenMM)
+        }
+    }
+
+    /// The whole picture across several labels, or all boards. With several
+    /// copies the set repeats, so that each copy comes out in order.
+    func printSet() {
+        commitEdits()
+        guard printSetCount != nil, printSetHasOnePaper else { return }
+        let set = boardSet.printSet
+        send((0..<max(copies, 1)).flatMap { _ in set }, copies: 1)
+    }
+
+    /// Ends the job after the label being sent: cutting a page short would
+    /// wedge the printer.
+    func stopPrinting() { stopRequested = true }
+    @Published private(set) var stopRequested = false
+    /// Copies of a single label are one stream, which has no place to stop.
+    @Published private(set) var canStop = false
+
+    /// Blocks until the printer has room for the next label. One that stays busy
+    /// (out of paper, for example) ends the job: more data would be lost. One
+    /// that did not answer when connecting either cannot tell, and gets a pause.
+    nonisolated private func waitForBuffer(_ transport: P1Transport, _ answers: inout Bool) async throws {
+        let start = Date()
+        while Date().timeIntervalSince(start) < (answers ? 30 : 5) {
+            if let d = transport.query(LPAPI.bufferSize, timeoutSeconds: 1), let first = d.first {
+                let free = d.count < 2 ? Int(first) : Int(first) << 8 | Int(d[1])
+                answers = true
+                if free >= 512 { return }   // same limit as tools/print_test.py
+            }
+            if await MainActor.run(body: { stopRequested }) { return }
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        if answers { throw USBError.noResponse }
+    }
+
+    /// `copies` applies to a single label; its copies go out as one stream.
+    private func send(_ boards: [LabelBoard], copies: Int) {
         guard connected, !printing else { return }
+        let docs = boards.map(\.document)
         printing = true
+        stopRequested = false
+        canStop = docs.count > 1
         progress = 0
         pageProgress = nil
+        printResult = nil
         status = .sending
-        let doc = self.doc
-        let copies = max(self.copies, 1)
+        let total = docs.count * copies
         let darkness = UInt8(min(max(darkLevel, 1), 16))
-        let gapType: UInt8 = doc.isDieCut ? 2 : 0
-        let gapLen = Int(doc.gapLenMM * 100)
         let pageKey = Int.random(in: 0..<60000)
 
         Task.detached { [weak self] in
@@ -1558,6 +1615,7 @@ final class PrintModel: ObservableObject {
             }
             // False while still reconnecting: nothing has reached the printer.
             var sending = false
+            var sent = 0
             do {
                 // The printer may have re-enumerated since open(); the old handle
                 // is dead then, so reopen before writing anything.
@@ -1568,16 +1626,30 @@ final class PrintModel: ObservableObject {
                 // Render off the main thread — all inputs are value copies and
                 // LabelRenderer's caches are lock-guarded, so this is safe to
                 // run concurrently and keeps the UI responsive while rendering.
-                let payload = LabelRenderer.pagePayload(doc, pageKey: pageKey, copies: copies,
-                                                        gapType: gapType, gapLenHundredthsMM: gapLen)
-                sending = true
-                try transport.write(LPAPI.frame(LPAPI.darknessCmd, [UInt8(darkness - 1)]), timeoutMS: 2000)
-                try transport.sendPage(payload) { p in
-                    Task { @MainActor in
-                        self.progress = p
-                        let page = min(copies, Int(p * Double(copies)) + 1)
-                        self.pageProgress = (page, copies)
+                var answers = !transport.deviceName.isEmpty || !transport.softwareVersion.isEmpty
+                for (i, doc) in docs.enumerated() {
+                    if i > 0 {
+                        try await self.waitForBuffer(transport, &answers)
+                        if let usb = transport as? P1USB, !usb.isAttached {
+                            throw USBError.libusbError(L.droppedWhilePrinting)
+                        }
                     }
+                    let payload = LabelRenderer.pagePayload(doc, pageKey: pageKey + i, copies: copies,
+                                                            gapType: doc.isDieCut ? 2 : 0,
+                                                            gapLenHundredthsMM: Int(doc.gapLenMM * 100))
+                    if i > 0, await MainActor.run(body: { self.stopRequested }) { break }
+                    if i == 0 {
+                        sending = true
+                        try transport.write(LPAPI.frame(LPAPI.darknessCmd, [UInt8(darkness - 1)]), timeoutMS: 2000)
+                    }
+                    try transport.sendPage(payload) { p in
+                        Task { @MainActor in
+                            let done = (Double(i) + p) / Double(docs.count)
+                            self.progress = done
+                            self.pageProgress = (min(total, Int(done * Double(total)) + 1), total)
+                        }
+                    }
+                    sent += copies
                 }
                 // Writes can succeed while the printer drops off the bus as the
                 // head starts. Report it; never reprint automatically.
@@ -1587,11 +1659,12 @@ final class PrintModel: ObservableObject {
                         throw USBError.libusbError(L.droppedWhilePrinting)
                     }
                 }
+                let count = sent
                 await MainActor.run {
                     self.printing = false
                     self.progress = 1
-                    self.status = .sent(copies)
-                    self.showPrintResult(.sent(copies))
+                    self.status = .sent(count)
+                    self.showPrintResult(.sent(count))
                 }
             } catch {
                 // Unplugged mid-transfer: give the same advice as a drop noticed
@@ -1606,12 +1679,14 @@ final class PrintModel: ObservableObject {
                 // Drop the possibly dead handle while `printing` still blocks
                 // connect(), then surface the existing reconnect button.
                 transport.close()
+                let result: PrintResult = docs.count > 1 && sending ?
+                    .failedAt(boards[min(sent, docs.count - 1)].name, min(sent + 1, total), of: total) : .failed
                 await MainActor.run {
                     self.connected = false
                     self.deviceInfo = nil
                     self.printing = false
                     self.status = failure
-                    self.showPrintResult(.failed)
+                    self.showPrintResult(result)
                 }
             }
         }
@@ -1622,6 +1697,8 @@ final class PrintModel: ObservableObject {
     private func showPrintResult(_ result: PrintResult) {
         printResult = result
         resultClearTask?.cancel()
+        // Stays until the next job: it says which labels are missing.
+        if case .failedAt = result { return }
         resultClearTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard !Task.isCancelled else { return }

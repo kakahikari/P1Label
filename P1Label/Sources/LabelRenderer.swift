@@ -248,11 +248,14 @@ struct LabelDocument: Codable, Equatable {
     var darkThreshold: UInt8 = 128
     var rasterWidth: Int = 384
     var leftPadDots: Int = 68
+    /// Dots at the right end of the head that stay unused.
+    var rightInsetDots: Int = LabelDocument.defaultRightInset
     var elements: [LabelElement] = LabelDocument.defaultElements()
 
     enum CodingKeys: String, CodingKey {
         case presetID, widthMM, heightMM, isDieCut, gapLenMM
-        case marginTopMM, marginBottomMM, darkThreshold, rasterWidth, leftPadDots, elements
+        case marginTopMM, marginBottomMM, darkThreshold, rasterWidth, leftPadDots
+        case rightInsetDots, elements
     }
 
     init() {}
@@ -271,11 +274,17 @@ struct LabelDocument: Codable, Equatable {
         darkThreshold = try c.decodeIfPresent(UInt8.self, forKey: .darkThreshold) ?? 128
         rasterWidth = try c.decodeIfPresent(Int.self, forKey: .rasterWidth) ?? 384
         leftPadDots = try c.decodeIfPresent(Int.self, forKey: .leftPadDots) ?? 68
+        rightInsetDots = try c.decodeIfPresent(Int.self, forKey: .rightInsetDots) ?? Self.defaultRightInset
         elements = try c.decodeIfPresent([LabelElement].self, forKey: .elements)
                 ?? LabelDocument.defaultElements()
     }
 
     static let paperWidthDots = 384
+    /// 12 is what every label printed with so far. On 40 mm paper the head still
+    /// covers the paper there, so 0 should print closer to the right edge; not
+    /// yet confirmed on a real printer.
+    static let defaultRightInset = 12
+    static let maxRightInset = 40
 
     static func defaultElements() -> [LabelElement] {
         [
@@ -312,10 +321,8 @@ enum LabelRenderer {
         textPreviewCache.removeAll(); textPreviewBytes = 0
     }
 
-    static let rightInsetDots = 12  // raster 372..383 is off-paper (head margin), calibrated
-
     static func paperWidthDots(_ doc: LabelDocument) -> Int {
-        doc.rasterWidth - doc.leftPadDots - rightInsetDots
+        doc.rasterWidth - doc.leftPadDots - doc.rightInsetDots
     }
 
     /// Bitmap canvas size in dots.

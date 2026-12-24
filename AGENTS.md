@@ -31,7 +31,7 @@
   `BoardFile.currentVersion`；數值欄位要在 `sanitized` 裡限制範圍（壞檔會讓 app 每次啟動都當掉）。
 - `P1Label/Sources/LabelShapes.swift` — 內建幾何圖形（`ShapeKind`）。畫布與列印填滿同一條路徑；空心線條
   完全畫在框內，線寬不會讓圖形超出選取框。寬 = `size`，高 = `size × imageAspect`（與圖片共用縮放邏輯）。
-  含圖形或旋轉的檔案寫成 version 2，其餘仍寫 version 1，舊版 app 可繼續開啟。
+  右側留白不是預設值的檔案寫成 version 3，含圖形或旋轉的寫成 version 2，其餘仍寫 version 1，舊版 app 可繼續開啟。
 - `P1Label/Sources/ElementRotation.swift` — 旋轉。`rotation` 為順時針角度，繞內容中心；元素的
   x/y/`dotsWidth`/`dotsHeight` 是旋轉後內容的**直立外框**，所以吸附、對齊、框選、紙邊限制不用管角度。
   旋轉前的尺寸用 `contentSize`。90° 倍數逐點對應；圖片在 `imageBitmap` 裡先轉灰階再轉黑白點。
@@ -39,6 +39,9 @@
 - `P1Label/Sources/ImageSpan.swift` — 一張圖片跨多張標籤。先把整張圖轉成黑白點再依可列印範圍切開，
   不要改成各張分別轉網點，接縫會看得出來。每張標籤是一般圖片元素（`dither = false`、不存原圖）。
   新增多個畫版無法靠各畫版的復原堆疊還原，由 `PrintModel.SpanStep` 整組復原/重做。
+  各張的位置記在 `LabelBoard.span`（`SpanPlace`），一次列印與對照圖都靠它，複製的畫版不帶。
+- `P1Label/Sources/SpanMap.swift` — 拼接對照圖與「列印整組／全部畫版」按鈕。
+  一次列印是逐張呼叫 `sendPage`，張與張之間等標籤機回報緩衝區有空間；停止只在兩張之間生效。
 - `P1Label/Sources/BoardBar.swift` — 畫布上方的畫版標籤列，純介面。
 - `P1Label/Sources/MainWindow.swift` — 主視窗骨架：48pt 頂部列 + 44pt 工具列 + 畫布區 +
   280(240–340)pt 檢查器 + 32pt 狀態列；裝置/紙張設定在 308pt popover 卡片。
@@ -113,6 +116,8 @@
 - **硬體驗證範圍：僅 40×30mm 模切紙（預設文件尺寸）**。其他紙張尺寸（UI 允許
   20–48mm 寬）從未實測；`leftPadDots=68` 是按該紙張校準的水平偏移，勿假設
   全尺寸通用。使用者回報「其他紙印偏/印不全」時先查這裡。
+- `rightInsetDots`（右側留白）預設 12 點。2026-12-24 實印照片顯示 40mm 紙右側留白約 2mm，
+  等於這 12 點加上印字頭蓋不到的約 4 點；設為 0 是否印得出來尚待實機確認，確認前勿改預設值。
 - 改完 Swift 程式碼後，先執行 `tools/run_tests.sh`（純邏輯單元測試，不需標籤機），
   再執行 `P1Label/build.sh`（建置並簽署 app）驗證編譯，最後讓使用者實機確認。
   測試涵蓋協定編碼、算繪、縮放、旋轉、畫版檔案等，不含 UI 與 USB/藍牙傳輸；

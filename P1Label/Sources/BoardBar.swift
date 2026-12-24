@@ -51,6 +51,9 @@ struct BoardBar: View {
             }
             .buttonStyle(.plain)
             .help(L.newBoard + " ⌘T")
+            if !model.boardSet.spanBoards.isEmpty {
+                PillButton(L.spanMap) { model.showsSpanMap = true }
+            }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)

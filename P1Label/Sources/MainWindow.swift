@@ -260,7 +260,7 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             // An image file dropped on the canvas: same as the Image button.
                             .dropDestination(for: URL.self) { urls, _ in
-                                guard model.imageDraft == nil, let url = urls.first(where: {
+                                guard !model.sheetOpen, let url = urls.first(where: {
                                     $0.isFileURL && UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true
                                 }) else { return false }
                                 // Not inside the drop: an error alert would block the drag.
@@ -295,6 +295,7 @@ struct ContentView: View {
         .onChange(of: showDevicePopover || showPaperPopover) { model.popoverOpen = $0 }
         .ignoresSafeArea(edges: .top)
         .sheet(item: $model.imageDraft) { ImageEditor(model: model, draft: $0) }
+        .sheet(isPresented: $model.showsSpanMap) { SpanMap(model: model) }
         .onAppear {
             model.theme.apply()
             model.startGlobalMonitors()
@@ -902,6 +903,14 @@ private struct PaperPopover: View {
                 StepperField(value: leftPadBinding, range: 0...120, step: 1,
                              format: { L.dots(String(format: "%.0f", $0)) },
                              warnValue: unverified)
+            }
+            HStack(spacing: 8) {
+                RowLabel(L.rightInset, width: marginLabelWidth)
+                StepperField(value: Binding(
+                                 get: { Double(model.doc.rightInsetDots) },
+                                 set: { newValue in model.editPaper { $0.rightInsetDots = Int(newValue.rounded()) } }),
+                             range: 0...Double(LabelDocument.maxRightInset), step: 1,
+                             format: { L.dots(String(format: "%.0f", $0)) })
             }
             HStack(spacing: 8) {
                 RowLabel(L.marginTop, width: marginLabelWidth)

@@ -912,6 +912,47 @@ private func testImageSpan() {
     checkEqual(set.boards.count, 13, "empty board takes the first part")
     checkEqual(set.activeID, last, "and keeps its id")
     check((try? BoardFile.decode(BoardFile.encode(set))) == set, "tiles round-trip")
+
+    // Printing order and assembly map: the parts of the active picture only.
+    checkEqual(set.spanBoards.map(\.span!.number), Array(1...6), "parts in printing order")
+    checkEqual(set.spanBoards[4].span.map { [$0.row, $0.column, $0.rows, $0.columns] }, [1, 1, 2, 3], "place is kept")
+    checkEqual(set.spanBoards[0].span.map { [$0.cellW, $0.cellH] }, [304, 240], "cut size is kept")
+    checkEqual(set.printSet, set.spanBoards, "prints the active picture")
+    let removed = set.spanBoards[1].id
+    set.remove(removed)
+    checkEqual(set.spanBoards.map(\.span!.number), [1, 3, 4, 5, 6], "a deleted part leaves a gap")
+    set.duplicate(set.activeID)
+    check(set.spanBoards.isEmpty, "a copy is a normal board")
+    set.addBlank()
+    checkEqual(set.printSet.count, 13, "otherwise prints every board with content")
+    let bad = SpanPlace(id: UUID(), row: 9, column: 0, rows: 2, columns: 0, cellW: 304, cellH: 240)
+    let badSet = BoardSet(boards: [LabelBoard(name: "x", document: doc, span: bad)], activeID: nil)!
+    checkEqual((try? BoardFile.decode(BoardFile.encode(badSet)))?.boards[0].span, nil, "impossible place is dropped")
+    let place = SpanPlace(id: UUID(), row: 0, column: 0, rows: 2, columns: 2, cellW: 304, cellH: 240)
+    let twice = BoardSet(boards: [place, place].map { LabelBoard(name: "x", document: doc, span: $0) }, activeID: nil)!
+    checkEqual((try? BoardFile.decode(BoardFile.encode(twice)))?.boards.map(\.span), [place, nil], "one board per place")
+
+    // Right inset: old files keep the old one, 0 reaches the last head dot.
+    var wide0 = doc
+    wide0.rightInsetDots = 0
+    checkEqual(LabelRenderer.contentSize(wide0).width, 316, "no inset prints 12 dots more")
+    var black = LabelElement(kind: .shape, x: 0, y: 0, size: 316)
+    black.shapeFilled = true
+    wide0.elements = [black]
+    let raster = LabelRenderer.rasterRows(LabelRenderer.renderGray(wide0), wide0)
+    checkEqual(raster[20].count, 48, "row stays 384 dots")
+    checkEqual(raster[20].last, 0xFF, "last head dots are used")
+    let old = try? JSONDecoder().decode(LabelDocument.self, from: Data("{\"widthMM\":40}".utf8))
+    checkEqual(old?.rightInsetDots, 12, "old files keep the inset")
+    func version(_ d: LabelDocument) -> Int? {
+        struct Header: Decodable { let version: Int }
+        return (try? BoardFile.encode(BoardSet(document: d))).flatMap { try? JSONDecoder().decode(Header.self, from: $0).version }
+    }
+    checkEqual([version(doc), version(wide0)], [1, 3], "older apps refuse another inset")
+    checkEqual((try? BoardFile.decode(BoardFile.encode(BoardSet(document: wide0))))?.document.rightInsetDots, 0, "inset round-trips")
+    var narrow = doc
+    SavedPaper(name: "p", from: wide0).apply(to: &narrow)
+    checkEqual(narrow.rightInsetDots, 0, "saved paper keeps the inset")
 }
 
 private func testBoards() {

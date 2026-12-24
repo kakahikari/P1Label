@@ -35,6 +35,29 @@ struct LabelBoard: Identifiable, Equatable, Codable {
     var id = UUID()
     var name: String
     var document: LabelDocument
+    /// Set when the board is one part of a picture across several labels.
+    var span: SpanPlace? = nil
+}
+
+/// Where a board belongs in such a picture. Saved with the file, so the labels
+/// can still be put in order later.
+struct SpanPlace: Equatable, Codable {
+    let id: UUID   // shared by all parts of one picture
+    let row: Int, column: Int   // from 0
+    let rows: Int, columns: Int
+    let cellW: Int, cellH: Int   // printable dots of one label when the picture was cut
+
+    /// Position in printing order, from 1: row by row.
+    var number: Int { row * columns + column + 1 }
+    func fits(_ other: SpanPlace) -> Bool {
+        number != other.number && rows == other.rows && columns == other.columns
+            && cellW == other.cellW && cellH == other.cellH
+    }
+    var isValid: Bool {
+        (1...ImageSpan.maxCount).contains(rows) && (1...ImageSpan.maxCount).contains(columns)
+            && (0..<rows).contains(row) && (0..<columns).contains(column)
+            && (1...LabelDocument.paperWidthDots).contains(cellW) && (1...800).contains(cellH)
+    }
 }
 
 /// The open boards. Always holds at least one, and `activeID` always names one
@@ -62,6 +85,19 @@ struct BoardSet: Equatable {
     var document: LabelDocument {
         get { boards[activeIndex].document }
         set { boards[activeIndex].document = newValue }
+    }
+
+    /// The parts of the picture the active board belongs to, in printing order.
+    /// Deleted parts are missing. Empty for a normal board.
+    var spanBoards: [LabelBoard] {
+        guard let id = boards[activeIndex].span?.id else { return [] }
+        return boards.filter { $0.span?.id == id }.sorted { $0.span!.number < $1.span!.number }
+    }
+
+    /// What "print all" prints: that picture, otherwise every board with content.
+    var printSet: [LabelBoard] {
+        let parts = spanBoards
+        return parts.isEmpty ? boards.filter { $0.document.elements.contains { !$0.hidden } } : parts
     }
 
     mutating func select(_ id: UUID) {
@@ -97,10 +133,15 @@ struct BoardSet: Equatable {
     mutating func addSpan(_ tiles: [ImageSpan.Tile]) {
         var paper = document
         paper.elements = []
+        let id = UUID()
+        let rows = (tiles.map(\.row).max() ?? 0) + 1, columns = (tiles.map(\.column).max() ?? 0) + 1
+        let cell = LabelRenderer.contentSize(paper)
         var new = tiles.map { tile -> LabelBoard in
             var doc = paper
             doc.elements = [tile.element]
-            return LabelBoard(name: L.boardSpanName(tile.row + 1, tile.column + 1, tile.element.text), document: doc)
+            return LabelBoard(name: L.boardSpanName(tile.row + 1, tile.column + 1, tile.element.text), document: doc,
+                              span: SpanPlace(id: id, row: tile.row, column: tile.column, rows: rows, columns: columns,
+                                              cellW: cell.width, cellH: cell.height))
         }
         guard !new.isEmpty else { return }
         let i = activeIndex, reuse = document.elements.isEmpty
@@ -152,9 +193,9 @@ enum BoardFileError: LocalizedError {
 /// On-disk layout of a .p1label file.
 struct BoardFile: Codable {
     static let fileExtension = "p1label"
-    /// 2 = has shapes or rotated elements. Written only when needed, so that other files still open
-    /// in version 1 apps.
-    static let currentVersion = 2
+    /// 2 = has shapes or rotated elements, 3 = a label with its own right inset, which changes the
+    /// printable width. Written only when needed, so that other files still open in older apps.
+    static let currentVersion = 3
     private static let formatName = "p1label"
 
     var format = formatName
@@ -166,7 +207,8 @@ struct BoardFile: Codable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let needsV2 = set.boards.contains { $0.document.elements.contains(where: \.needsFileVersion2) }
-        return try encoder.encode(BoardFile(version: needsV2 ? 2 : 1, activeBoardID: set.activeID,
+        let needsV3 = set.boards.contains { $0.document.rightInsetDots != LabelDocument.defaultRightInset }
+        return try encoder.encode(BoardFile(version: needsV3 ? 3 : needsV2 ? 2 : 1, activeBoardID: set.activeID,
                                             boards: set.boards))
     }
 
@@ -190,6 +232,7 @@ struct BoardFile: Codable {
             v = min(max(v, r.lowerBound), r.upperBound)
         }
         var seen = Set<UUID>()
+        var pictures: [UUID: [SpanPlace]] = [:]   // parts so far
         return boards.map { board in
             var board = board
             if !seen.insert(board.id).inserted { board.id = UUID() }
@@ -199,6 +242,16 @@ struct BoardFile: Codable {
             clamp(&board.document.marginTopMM, 0...10)
             clamp(&board.document.marginBottomMM, 0...10)
             clamp(&board.document.leftPadDots, 0...120)
+            clamp(&board.document.rightInsetDots, 0...LabelDocument.maxRightInset)
+            if let place = board.span {
+                // Every part of a picture has its own place in the same grid.
+                let others = pictures[place.id] ?? []
+                if place.isValid, others.allSatisfy({ $0.fits(place) }) {
+                    pictures[place.id] = others + [place]
+                } else {
+                    board.span = nil
+                }
+            }
             board.document.rasterWidth = LabelDocument.paperWidthDots
             for i in board.document.elements.indices {
                 if !seen.insert(board.document.elements[i].id).inserted {
